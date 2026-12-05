@@ -29,8 +29,12 @@ Install with one PowerShell command:
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force; irm https://raw.githubusercontent.com/EvazX/asus-rgb-studio/master/install.ps1 | iex
 "@
 
-$existing = gh release view $Version 2>$null
-if ($LASTEXITCODE -ne 0) {
+# Windows PowerShell turns gh's "release not found" on stderr into a terminating error under Stop.
+$ErrorActionPreference = "Continue"
+gh release view $Version *> $null
+$exists = $LASTEXITCODE -eq 0
+$ErrorActionPreference = "Stop"
+if (-not $exists) {
     gh release create $Version $Zip --title "ASUS Keyboard FX + Ambilight $Version" --notes $notes
 }
 else {
