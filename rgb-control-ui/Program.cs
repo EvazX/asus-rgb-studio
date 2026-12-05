@@ -28,6 +28,10 @@ internal sealed class FxDeckForm : Form
     private readonly EffectListView _effectList;
     private readonly NotifyIcon _trayIcon;
     private readonly GlassLabel _selectedDetail;
+    private readonly EffectPreview _selectedPreview;
+    private readonly List<Control> _animated = [];
+    private readonly System.Windows.Forms.Timer _animationTimer;
+    private readonly Stopwatch _animationClock = Stopwatch.StartNew();
     private readonly GlassLabel _statusLabel;
     private readonly GlassLabel _intensityValue;
     private readonly IntensitySlider _intensityTrack;
@@ -57,7 +61,7 @@ internal sealed class FxDeckForm : Form
     {
         var workingArea = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1600, 900);
         const int width = 380;
-        const int height = 580;
+        const int height = 610;
 
         Text = "ASUS Keyboard FX";
         StartPosition = FormStartPosition.Manual;
@@ -80,7 +84,7 @@ internal sealed class FxDeckForm : Form
         {
             Dock = DockStyle.Fill,
             Padding = new Padding(16, 12, 16, 12),
-            RowCount = 8,
+            RowCount = 9,
             ColumnCount = 1,
             BackColor = Color.Transparent
         };
@@ -88,7 +92,8 @@ internal sealed class FxDeckForm : Form
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));  // favorites
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));  // categories
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));  // effect list
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));  // description
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));  // live preview
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));  // description
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));  // intensity card
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));  // actions
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));  // status
@@ -149,7 +154,10 @@ internal sealed class FxDeckForm : Form
             Alignment = ContentAlignment.MiddleLeft,
             Padding = new Padding(4, 2, 4, 0)
         };
-        root.Controls.Add(_selectedDetail, 0, 4);
+        _selectedPreview = new EffectPreview { Dock = DockStyle.Fill, Margin = new Padding(0, 8, 0, 0), Intensity = _intensityPercent / 100.0 };
+        _animated.Add(_selectedPreview);
+        root.Controls.Add(_selectedPreview, 0, 4);
+        root.Controls.Add(_selectedDetail, 0, 5);
 
         _intensityTrack = new IntensitySlider
         {
@@ -183,10 +191,10 @@ internal sealed class FxDeckForm : Form
         var controls = BuildControlsPanel();
         controls.Controls.Add(_intensityTrack);
         controls.Controls.Add(intensityLine);
-        root.Controls.Add(controls, 0, 5);
+        root.Controls.Add(controls, 0, 6);
 
         _startupButton = MakeButton("Demarrage auto", Theme.Grape, (_, _) => ToggleStartup());
-        root.Controls.Add(BuildFooter(_startupButton), 0, 6);
+        root.Controls.Add(BuildFooter(_startupButton), 0, 7);
 
         _statusLabel = new GlassLabel
         {
@@ -197,7 +205,24 @@ internal sealed class FxDeckForm : Form
             Alignment = ContentAlignment.MiddleLeft,
             Padding = new Padding(4, 0, 0, 0)
         };
-        root.Controls.Add(_statusLabel, 0, 7);
+        root.Controls.Add(_statusLabel, 0, 8);
+
+        _animated.Add(_effectList);
+        _animationTimer = new System.Windows.Forms.Timer { Interval = 50 };
+        _animationTimer.Tick += (_, _) =>
+        {
+            if (!Visible)
+            {
+                return;
+            }
+
+            Ui.AnimationTime = _animationClock.Elapsed.TotalSeconds;
+            foreach (var control in _animated)
+            {
+                control.Invalidate();
+            }
+        };
+        _animationTimer.Start();
 
         BuildFilters();
         PopulateEffects();
@@ -279,6 +304,8 @@ internal sealed class FxDeckForm : Form
             button.Dock = DockStyle.Fill;
             button.Margin = new Padding(0, 0, 8, 0);
             button.ShowDot = true;
+            button.PreviewEffect = effect;
+            _animated.Add(button);
             panel.Controls.Add(button);
         }
 
@@ -446,6 +473,7 @@ internal sealed class FxDeckForm : Form
 
     private void UpdateSelectedDetail()
     {
+        _selectedPreview.Effect = SelectedEffect;
         if (SelectedEffect is not { } effect)
         {
             _selectedDetail.Text = "Aucun effet disponible.";
@@ -453,7 +481,7 @@ internal sealed class FxDeckForm : Form
         }
 
         var active = _currentEffect?.Name == effect.Name ? "Actif - " : "";
-        _selectedDetail.Text = $"{active}{effect.Group} - {effect.Description}";
+        _selectedDetail.Text = $"{active}{effect.Description}";
     }
 
     private void EffectListKeyDown(object? sender, KeyEventArgs e)
@@ -1003,6 +1031,10 @@ internal sealed class FxDeckForm : Form
     {
         _intensityPercent = Math.Clamp(percent, 0, 100);
         _intensityValue.Text = $"{_intensityPercent}%";
+        if (_selectedPreview is not null)
+        {
+            _selectedPreview.Intensity = _intensityPercent / 100.0;
+        }
         WriteIntensityState();
         SetStatus($"Intensite: {_intensityPercent}%");
     }
@@ -1494,19 +1526,11 @@ internal sealed class EffectListView : Control
                 g.FillPath(rowFill, rowPath);
             }
 
-            // Accent dot with a soft halo.
+            // Live mini light bar: the 4 zones of the effect, animated.
             var cy = row.Top + row.Height / 2f;
-            using (var halo = new SolidBrush(Color.FromArgb(active ? 90 : 45, effect.Accent)))
-            {
-                g.FillEllipse(halo, row.Left + 8, cy - 8, 16, 16);
-            }
+            Ui.DrawLightBar(g, new RectangleF(row.Left + 10, cy - 6, 40, 12), effect.Frame(Ui.AnimationTime, 1.0), 3f, active ? 1.0f : 0.7f);
 
-            using (var dot = new SolidBrush(effect.Accent))
-            {
-                g.FillEllipse(dot, row.Left + 12, cy - 4, 8, 8);
-            }
-
-            var textRect = new RectangleF(row.Left + 34, row.Top, row.Width - 96, row.Height);
+            var textRect = new RectangleF(row.Left + 60, row.Top, row.Width - 122, row.Height);
             using (var text = new SolidBrush(active ? Theme.Text : Color.FromArgb(225, Theme.Text)))
             {
                 g.DrawString(effect.Name, Font, text, textRect, nameFormat);
@@ -1622,6 +1646,49 @@ internal sealed class EffectListView : Control
     }
 }
 
+/// <summary>Large live preview of the selected effect, as it will look on the light bar.</summary>
+internal sealed class EffectPreview : Control
+{
+    private EffectDef? _effect;
+
+    public EffectDef? Effect
+    {
+        get => _effect;
+        set { _effect = value; Invalidate(); }
+    }
+
+    public double Intensity { get; set; } = 1.0;
+
+    public EffectPreview()
+    {
+        SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        BackColor = Color.Transparent;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        if (_effect is null)
+        {
+            return;
+        }
+
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+
+        using var nameFont = new Font("Segoe UI Semibold", 9f);
+        using var nameBrush = new SolidBrush(Theme.Text);
+        using var format = Ui.Format(ContentAlignment.MiddleLeft);
+        var nameWidth = Math.Min(130f, g.MeasureString(_effect.Name, nameFont).Width + 6);
+        g.DrawString(_effect.Name, nameFont, nameBrush, new RectangleF(4, 0, nameWidth, Height), format);
+
+        // Preview follows the live intensity, with a floor so it stays readable.
+        var strength = (float)Math.Clamp(0.25 + 0.75 * Intensity, 0.25, 1.0);
+        var bar = new RectangleF(nameWidth + 14, Height / 2f - 5, Width - nameWidth - 24, 10);
+        Ui.DrawLightBar(g, bar, _effect.Frame(Ui.AnimationTime, 1.0), 5f, strength);
+    }
+}
+
 internal sealed class PillButton : Button
 {
     private bool _hover;
@@ -1632,6 +1699,9 @@ internal sealed class PillButton : Button
 
     /// <summary>Show a small accent dot before the text.</summary>
     public bool ShowDot { get; set; }
+
+    /// <summary>When set, the dot follows this effect's live colors.</summary>
+    public EffectDef? PreviewEffect { get; set; }
 
     public PillButton()
     {
@@ -1690,7 +1760,10 @@ internal sealed class PillButton : Button
         {
             var textWidth = g.MeasureString(Text, Font).Width;
             var start = (Width - textWidth - 12) / 2f;
-            using var dot = new SolidBrush(Accent);
+            var dotColor = PreviewEffect is { } fx ? Ui.Average(fx.Frame(Ui.AnimationTime, 1.0)) : Accent;
+            using var halo = new SolidBrush(Color.FromArgb(70, dotColor));
+            using var dot = new SolidBrush(dotColor);
+            g.FillEllipse(halo, start - 3, Height / 2f - 6.5f, 13, 13);
             g.FillEllipse(dot, start, Height / 2f - 3.5f, 7, 7);
             using var left = Ui.Format(ContentAlignment.MiddleLeft);
             g.DrawString(Text, Font, textBrush, new RectangleF(start + 12, 0, textWidth + 4, Height), left);
@@ -1944,6 +2017,58 @@ internal static class Ui
         path.AddArc(rect.X, rect.Bottom - diameter, diameter, diameter, 90, 90);
         path.CloseFigure();
         return path;
+    }
+
+    /// <summary>Shared clock (seconds) for all live previews, advanced by the panel timer.</summary>
+    public static double AnimationTime { get; set; }
+
+    public static Color Average(IReadOnlyList<Color> colors)
+    {
+        if (colors.Count == 0)
+        {
+            return Color.Black;
+        }
+
+        // Brightest-weighted average so dark zones don't wash the dot out.
+        double r = 0, g = 0, b = 0, w = 0;
+        foreach (var c in colors)
+        {
+            var weight = 0.15 + Math.Max(c.R, Math.Max(c.G, c.B)) / 255.0;
+            r += c.R * weight; g += c.G * weight; b += c.B * weight; w += weight;
+        }
+
+        return Color.FromArgb((int)(r / w), (int)(g / w), (int)(b / w));
+    }
+
+    /// <summary>Draw the 4 light-bar zones as rounded segments with a soft glow.</summary>
+    public static void DrawLightBar(Graphics g, RectangleF rect, IReadOnlyList<Color> zones, float gap, float strength = 1f)
+    {
+        if (zones.Count == 0)
+        {
+            return;
+        }
+
+        var count = zones.Count;
+        var segment = (rect.Width - gap * (count - 1)) / count;
+        for (var i = 0; i < count; i++)
+        {
+            var zone = zones[i];
+            var x = rect.X + i * (segment + gap);
+            var seg = new RectangleF(x, rect.Y, segment, rect.Height);
+            var glowRect = RectangleF.Inflate(seg, rect.Height * 0.45f, rect.Height * 0.45f);
+            var luminance = Math.Max(zone.R, Math.Max(zone.G, zone.B)) / 255f;
+            using (var glowPath = RoundRect(glowRect, glowRect.Height / 2f))
+            using (var glow = new SolidBrush(Color.FromArgb((int)(55 * luminance * strength), zone)))
+            {
+                g.FillPath(glow, glowPath);
+            }
+
+            using var segPath = RoundRect(seg, Math.Min(seg.Height, seg.Width) / 2.6f);
+            using var off = new SolidBrush(Color.FromArgb(30, 255, 255, 255));
+            using var fill = new SolidBrush(Color.FromArgb((int)(255 * strength), zone));
+            g.FillPath(off, segPath);
+            g.FillPath(fill, segPath);
+        }
     }
 
     public static StringFormat Format(ContentAlignment alignment)
