@@ -25,16 +25,16 @@ internal sealed class FxDeckForm : Form
 
     private readonly List<EffectDef> _effects = EffectCatalog.Build();
     private readonly List<GameProfile> _gameProfiles = GameProfileCatalog.Build();
-    private readonly ListBox _effectList;
+    private readonly EffectListView _effectList;
     private readonly NotifyIcon _trayIcon;
-    private readonly Label _selectedDetail;
-    private readonly Label _statusLabel;
-    private readonly Label _intensityValue;
+    private readonly GlassLabel _selectedDetail;
+    private readonly GlassLabel _statusLabel;
+    private readonly GlassLabel _intensityValue;
     private readonly IntensitySlider _intensityTrack;
     private readonly PillButton _startupButton;
     private readonly System.Windows.Forms.Timer _watchdog;
     private readonly System.Windows.Forms.Timer _realPreviewTimer;
-    private readonly ComboBox _categorySelect;
+    private readonly ChipBar _categorySelect;
 
     private Process? _currentProcess;
     private EffectDef? _currentEffect;
@@ -47,129 +47,107 @@ internal sealed class FxDeckForm : Form
     private bool _keepEffectAlive;
     private bool _allowExit;
     private bool _autoGameProfiles = true;
-    private bool _suppressAutoHide;
     private int _gtaWantedHits;
     private int _gtaWantedMisses;
     private DateTime _lastRestartUtc = DateTime.MinValue;
     private int _intensityPercent = 100;
+    private bool _glass;
 
     public FxDeckForm()
     {
         var workingArea = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1600, 900);
-        const int width = 360;
-        const int height = 430;
+        const int width = 380;
+        const int height = 580;
 
         Text = "ASUS Keyboard FX";
         StartPosition = FormStartPosition.Manual;
         Location = new Point(workingArea.Right - width - 12, workingArea.Bottom - height - 12);
         Size = new Size(width, height);
-        MinimumSize = new Size(340, 390);
+        MinimumSize = new Size(360, 520);
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
         KeyPreview = true;
         FormBorderStyle = FormBorderStyle.None;
-        Opacity = 0.94;
-        BackColor = Theme.Void;
+        BackColor = Backdrop.IsSupported ? Color.Black : Theme.Void;
         ForeColor = Theme.Text;
+        Font = new Font("Segoe UI", 9.5f);
+        DoubleBuffered = true;
 
         _intensityPercent = ReadIntensityPercent();
 
         var root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(12),
-            RowCount = 7
+            Padding = new Padding(16, 12, 16, 12),
+            RowCount = 8,
+            ColumnCount = 1,
+            BackColor = Color.Transparent
         };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));  // header
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));  // favorites
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));  // categories
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));  // effect list
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));  // description
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));  // intensity card
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));  // actions
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));  // status
         Controls.Add(root);
 
-        var header = new Panel
-        {
-            Dock = DockStyle.Fill,
-            Padding = new Padding(2, 0, 0, 0)
-        };
+        var header = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = Color.Transparent };
         header.MouseDown += (_, e) => DragPanel(e);
 
-        var title = new Label
+        var title = new GlassLabel
         {
             Text = "ASUS Keyboard FX",
-            Dock = DockStyle.Left,
-            Width = 250,
-            Font = new Font("Segoe UI Variable Display", 18f, FontStyle.Bold),
-            ForeColor = Color.White,
-            TextAlign = ContentAlignment.MiddleLeft
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI Variable Display", 15f, FontStyle.Bold),
+            ForeColor = Theme.Text,
+            Alignment = ContentAlignment.MiddleLeft
         };
         title.MouseDown += (_, e) => DragPanel(e);
 
-        var hideButton = MakeButton("×", Color.FromArgb(22, 31, 44), (_, _) => HidePanel());
+        var hideButton = MakeButton("✕", Theme.Muted, (_, _) => HidePanel());
+        hideButton.Ghost = true;
         hideButton.Dock = DockStyle.Right;
-        hideButton.Width = 34;
-        hideButton.Height = 30;
-        hideButton.Font = new Font("Segoe UI Semibold", 12f, FontStyle.Bold);
+        hideButton.Width = 32;
+        hideButton.Font = new Font("Segoe UI", 10f);
 
-        header.Controls.Add(hideButton);
         header.Controls.Add(title);
+        header.Controls.Add(hideButton);
         root.Controls.Add(header, 0, 0);
 
         root.Controls.Add(BuildFavoritesPanel(), 0, 1);
 
-        _categorySelect = new ComboBox
-        {
-            Dock = DockStyle.Fill,
-            DropDownStyle = ComboBoxStyle.DropDownList,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(14, 22, 34),
-            ForeColor = Theme.Text,
-            Font = new Font("Segoe UI", 9.5f)
-        };
+        _categorySelect = new ChipBar { Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 6) };
         _categorySelect.SelectedIndexChanged += (_, _) =>
         {
-            _activeFilter = _categorySelect.SelectedItem?.ToString() ?? "Tous";
+            _activeFilter = _categorySelect.SelectedItem ?? "Tous";
             PopulateEffects();
-        };
-        _categorySelect.DropDown += (_, _) => _suppressAutoHide = true;
-        _categorySelect.DropDownClosed += (_, _) =>
-        {
-            _suppressAutoHide = false;
-            if (_effectList is not null)
-            {
-                _effectList.Focus();
-            }
+            _effectList?.Focus();
         };
         root.Controls.Add(_categorySelect, 0, 2);
 
-        _effectList = new ListBox
+        _effectList = new EffectListView
         {
             Dock = DockStyle.Fill,
-            BackColor = Color.FromArgb(7, 12, 18),
-            ForeColor = Theme.Text,
-            BorderStyle = BorderStyle.FixedSingle,
-            DrawMode = DrawMode.OwnerDrawFixed,
-            ItemHeight = 34,
-            Font = new Font("Segoe UI Semibold", 10.5f, FontStyle.Bold),
-            IntegralHeight = false
+            Margin = Padding.Empty,
+            IsActive = effect => _currentEffect?.Name == effect.Name
         };
-        _effectList.DisplayMember = nameof(EffectDef.Name);
         _effectList.SelectedIndexChanged += (_, _) => UpdateSelectedDetail();
-        _effectList.DoubleClick += (_, _) => ApplySelectedEffect();
+        _effectList.ItemActivated += (_, _) => ApplySelectedEffect();
         _effectList.KeyDown += EffectListKeyDown;
-        _effectList.DrawItem += DrawEffectItem;
         root.Controls.Add(_effectList, 0, 3);
 
-        _selectedDetail = new Label
+        _selectedDetail = new GlassLabel
         {
             Dock = DockStyle.Fill,
             Font = new Font("Segoe UI", 9f),
             ForeColor = Theme.Muted,
-            Text = "Fleches: naviguer | Entree: lancer | T: tester | Echap: masquer",
-            Padding = new Padding(4, 6, 4, 0)
+            WordWrap = true,
+            Text = "Fleches : naviguer · Entree : lancer · T : tester · Echap : masquer",
+            Alignment = ContentAlignment.MiddleLeft,
+            Padding = new Padding(4, 2, 4, 0)
         };
         root.Controls.Add(_selectedDetail, 0, 4);
 
@@ -178,51 +156,48 @@ internal sealed class FxDeckForm : Form
             Dock = DockStyle.Top,
             Minimum = 0,
             Maximum = 100,
-            Height = 32,
+            Height = 30,
             Value = _intensityPercent,
         };
         _intensityTrack.ValueChanged += (_, value) => SetIntensity(value);
-        _intensityValue = new Label
+        _intensityValue = new GlassLabel
         {
             Text = $"{_intensityPercent}%",
             Dock = DockStyle.Right,
-            Width = 52,
-            Font = new Font("Segoe UI Semibold", 11f, FontStyle.Bold),
-            ForeColor = Theme.Mint,
-            TextAlign = ContentAlignment.MiddleRight
+            Width = 56,
+            Font = new Font("Segoe UI Semibold", 10.5f, FontStyle.Bold),
+            ForeColor = Theme.Text,
+            Alignment = ContentAlignment.MiddleRight
         };
-        var intensityTitle = new Label
+        var intensityTitle = new GlassLabel
         {
-            Text = "Intensite live",
-            Dock = DockStyle.Left,
-            Width = 112,
-            Font = new Font("Segoe UI Semibold", 10f),
-            ForeColor = Theme.Muted
+            Text = "Intensite",
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI Semibold", 9.5f),
+            ForeColor = Theme.Muted,
+            Alignment = ContentAlignment.MiddleLeft
         };
-        var intensityLine = new Panel { Dock = DockStyle.Top, Height = 24, Padding = new Padding(2, 2, 2, 0) };
-        intensityLine.Controls.Add(_intensityValue);
+        var intensityLine = new Panel { Dock = DockStyle.Top, Height = 24, BackColor = Color.Transparent };
         intensityLine.Controls.Add(intensityTitle);
+        intensityLine.Controls.Add(_intensityValue);
         var controls = BuildControlsPanel();
         controls.Controls.Add(_intensityTrack);
         controls.Controls.Add(intensityLine);
         root.Controls.Add(controls, 0, 5);
 
-        var footer = BuildFooter();
-        _statusLabel = new Label
+        _startupButton = MakeButton("Demarrage auto", Theme.Grape, (_, _) => ToggleStartup());
+        root.Controls.Add(BuildFooter(_startupButton), 0, 6);
+
+        _statusLabel = new GlassLabel
         {
             Text = "Pret",
             Dock = DockStyle.Fill,
-            Font = new Font("Segoe UI", 9f),
-            ForeColor = Theme.Cyan,
-            TextAlign = ContentAlignment.MiddleLeft
+            Font = new Font("Segoe UI", 8.5f),
+            ForeColor = Theme.Muted,
+            Alignment = ContentAlignment.MiddleLeft,
+            Padding = new Padding(4, 0, 0, 0)
         };
-        footer.Controls.Add(_statusLabel);
-        root.Controls.Add(footer, 0, 6);
-
-        _startupButton = MakeButton("Startup", Theme.Grape, (_, _) => ToggleStartup());
-        _startupButton.Dock = DockStyle.Right;
-        _startupButton.Margin = new Padding(0, 0, 8, 0);
-        footer.Controls.Add(_startupButton);
+        root.Controls.Add(_statusLabel, 0, 7);
 
         BuildFilters();
         PopulateEffects();
@@ -239,13 +214,7 @@ internal sealed class FxDeckForm : Form
         _trayIcon = BuildTrayIcon();
 
         Shown += (_, _) => _effectList.Focus();
-        Deactivate += (_, _) =>
-        {
-            if (!_suppressAutoHide)
-            {
-                HidePanel();
-            }
-        };
+        Deactivate += (_, _) => HidePanel();
         MouseWheel += (_, e) => AdjustIntensityByWheel(e.Delta);
         _effectList.MouseWheel += (_, e) => AdjustIntensityByWheel(e.Delta, controlOnly: true);
         KeyDown += FormKeyDown;
@@ -275,41 +244,31 @@ internal sealed class FxDeckForm : Form
         ApplyFlyoutShape();
     }
 
-    private Panel BuildActivePanel()
-    {
-        var panel = new GlowPanel
-        {
-            Dock = DockStyle.Fill,
-            Padding = new Padding(18, 16, 18, 12),
-            Main = Color.FromArgb(16, 22, 38),
-            Accent = Theme.Grape
-        };
-        return panel;
-    }
-
     private Panel BuildControlsPanel()
     {
         return new GlowPanel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(12, 8, 12, 8),
-            Main = Color.FromArgb(8, 17, 24),
-            Accent = Theme.Mint
+            Margin = new Padding(0, 2, 0, 6),
+            Padding = new Padding(14, 8, 14, 6)
         };
     }
 
     private Panel BuildFavoritesPanel()
     {
-        var panel = new FlowLayoutPanel
+        var panel = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Padding = new Padding(0, 2, 0, 0)
+            ColumnCount = FavoriteEffects.Length,
+            RowCount = 1,
+            Margin = Padding.Empty,
+            Padding = new Padding(0, 4, 0, 4),
+            BackColor = Color.Transparent
         };
 
         foreach (var favorite in FavoriteEffects)
         {
+            panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / FavoriteEffects.Length));
             var effect = FindEffect(favorite);
             if (effect is null)
             {
@@ -317,34 +276,48 @@ internal sealed class FxDeckForm : Form
             }
 
             var button = MakeButton(ShortEffectName(effect.Name), effect.Accent, (_, _) => ApplyEffect(effect));
-            button.Width = 98;
-            button.Height = 28;
+            button.Dock = DockStyle.Fill;
             button.Margin = new Padding(0, 0, 8, 0);
+            button.ShowDot = true;
             panel.Controls.Add(button);
+        }
+
+        if (panel.Controls.Count > 0)
+        {
+            panel.Controls[^1].Margin = Padding.Empty;
         }
 
         return panel;
     }
 
-    private Panel BuildFooter()
+    private Panel BuildFooter(PillButton startupButton)
     {
-        var footer = new GlowPanel
+        var footer = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(14, 8, 14, 8),
-            Main = Color.FromArgb(9, 13, 22),
-            Accent = Theme.CyanDeep
+            ColumnCount = 3,
+            RowCount = 1,
+            Margin = Padding.Empty,
+            Padding = new Padding(0, 4, 0, 4),
+            BackColor = Color.Transparent
         };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 29));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 29));
 
-        var stopButton = MakeButton("Stop", Theme.Danger, (_, _) => StopCurrentEffect());
-        stopButton.Dock = DockStyle.Right;
+        var patternsButton = MakeButton("Patterns", Theme.Cyan, (_, _) => OpenPatterns());
+        var stopButton = MakeButton("Stop", Theme.Rose, (_, _) => StopCurrentEffect());
 
-        var patternsButton = MakeButton("Patterns", Theme.CyanDeep, (_, _) => OpenPatterns());
-        patternsButton.Dock = DockStyle.Right;
+        startupButton.Dock = DockStyle.Fill;
+        startupButton.Margin = new Padding(0, 0, 8, 0);
+        patternsButton.Dock = DockStyle.Fill;
         patternsButton.Margin = new Padding(0, 0, 8, 0);
+        stopButton.Dock = DockStyle.Fill;
+        stopButton.Margin = Padding.Empty;
 
-        footer.Controls.Add(stopButton);
-        footer.Controls.Add(patternsButton);
+        footer.Controls.Add(startupButton, 0, 0);
+        footer.Controls.Add(patternsButton, 1, 0);
+        footer.Controls.Add(stopButton, 2, 0);
         return footer;
     }
 
@@ -354,19 +327,17 @@ internal sealed class FxDeckForm : Form
             .Concat(_effects.Select(e => e.Group).Distinct())
             .ToArray();
 
-        _categorySelect.BeginUpdate();
-        _categorySelect.Items.Clear();
-        foreach (var filter in filters)
-        {
-            _categorySelect.Items.Add(filter);
-        }
-        _categorySelect.SelectedItem = _activeFilter;
-        _categorySelect.EndUpdate();
+        _categorySelect.SetItems(filters, _activeFilter);
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
+        if (_glass)
+        {
+            return;
+        }
+
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using var path = Ui.RoundRect(new RectangleF(0, 0, Width - 1, Height - 1), 22);
         using var border = new Pen(Color.FromArgb(95, Theme.Cyan), 1.4f);
@@ -375,8 +346,34 @@ internal sealed class FxDeckForm : Form
         e.Graphics.DrawPath(border, path);
     }
 
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        base.OnPaintBackground(e);
+        if (_glass)
+        {
+            // Dark tint over the acrylic so text stays readable on light wallpapers/windows.
+            using var tint = new SolidBrush(Theme.GlassTint);
+            e.Graphics.FillRectangle(tint, ClientRectangle);
+        }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        _glass = Backdrop.TryApply(Handle, Theme.Border);
+        if (!_glass)
+        {
+            BackColor = Theme.Void;
+        }
+    }
+
     private void ApplyFlyoutShape()
     {
+        if (_glass)
+        {
+            return;
+        }
+
         using var path = Ui.RoundRect(new RectangleF(0, 0, Width, Height), 22);
         Region?.Dispose();
         Region = new Region(path);
@@ -397,19 +394,12 @@ internal sealed class FxDeckForm : Form
     private void PopulateEffects()
     {
         var previous = SelectedEffect?.Name ?? _currentEffect?.Name;
-        _effectList.BeginUpdate();
-        _effectList.Items.Clear();
 
         var selected = _activeFilter == "Tous"
             ? _effects
             : _effects.Where(effect => effect.Group == _activeFilter);
 
-        foreach (var effect in selected)
-        {
-            _effectList.Items.Add(effect);
-        }
-
-        _effectList.EndUpdate();
+        _effectList.SetItems(selected);
 
         var index = 0;
         if (!string.IsNullOrWhiteSpace(previous))
@@ -427,6 +417,10 @@ internal sealed class FxDeckForm : Form
         if (_effectList.Items.Count > 0)
         {
             _effectList.SelectedIndex = Math.Clamp(index, 0, _effectList.Items.Count - 1);
+        }
+        else
+        {
+            _effectList.Invalidate();
         }
 
         UpdateSelectedDetail();
@@ -482,31 +476,6 @@ internal sealed class FxDeckForm : Form
         {
             HidePanel();
             e.Handled = true;
-        }
-    }
-
-    private void DrawEffectItem(object? sender, DrawItemEventArgs e)
-    {
-        if (e.Index < 0 || e.Index >= _effectList.Items.Count)
-        {
-            return;
-        }
-
-        var effect = (EffectDef)_effectList.Items[e.Index];
-        var selected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
-        var active = _currentEffect?.Name == effect.Name;
-        var back = selected ? Color.FromArgb(22, 42, 58) : Color.FromArgb(7, 12, 18);
-        using var bg = new SolidBrush(back);
-        using var text = new SolidBrush(active ? Theme.Mint : Theme.Text);
-        using var accent = new SolidBrush(effect.Accent);
-        e.Graphics.FillRectangle(bg, e.Bounds);
-        e.Graphics.FillRectangle(accent, e.Bounds.Left + 3, e.Bounds.Top + 7, 4, e.Bounds.Height - 14);
-        e.Graphics.DrawString(effect.Name, _effectList.Font, text, e.Bounds.Left + 14, e.Bounds.Top + 7);
-        if (active)
-        {
-            using var small = new Font("Segoe UI", 8f);
-            using var muted = new SolidBrush(Theme.Muted);
-            e.Graphics.DrawString("actif", small, muted, e.Bounds.Right - 42, e.Bounds.Top + 9);
         }
     }
 
@@ -1194,20 +1163,22 @@ internal sealed class FxDeckForm : Form
     private void RefreshStartupButton()
     {
         var enabled = StartupManager.IsEnabled();
-        _startupButton.Text = enabled ? "Auto On" : "Auto Off";
-        _startupButton.BackColor = enabled ? Theme.MintDeep : Theme.Grape;
+        _startupButton.Text = enabled ? "Auto : oui" : "Auto : non";
+        _startupButton.Accent = enabled ? Theme.Mint : Theme.Grape;
         _startupButton.Invalidate();
     }
 
-    private static PillButton MakeButton(string text, Color color, EventHandler click)
+    private static PillButton MakeButton(string text, Color accent, EventHandler click)
     {
         var button = new PillButton
         {
             Text = text,
             Width = 84,
-            BackColor = color,
-            ForeColor = Color.White,
-            Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold),
+            Height = 32,
+            Accent = accent,
+            BackColor = Color.Transparent,
+            ForeColor = Theme.Text,
+            Font = new Font("Segoe UI Semibold", 9f),
             Cursor = Cursors.Hand
         };
         button.Click += click;
@@ -1262,130 +1233,472 @@ internal sealed class FxDeckForm : Form
     private static extern IntPtr SendMessage(IntPtr hWnd, int msg, int wParam, int lParam);
 }
 
-internal sealed class HeroHeader : Control
+internal sealed class GlassLabel : Control
 {
-    public HeroHeader()
+    public ContentAlignment Alignment { get; set; } = ContentAlignment.MiddleLeft;
+
+    /// <summary>Allow the text to wrap on several lines.</summary>
+    public bool WordWrap { get; set; }
+
+    public GlassLabel()
     {
-        DoubleBuffered = true;
-        Dock = DockStyle.Fill;
+        SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        BackColor = Color.Transparent;
+        Margin = Padding.Empty;
+    }
+
+    protected override void OnTextChanged(EventArgs e)
+    {
+        base.OnTextChanged(e);
+        Invalidate();
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var path = Ui.RoundRect(new RectangleF(0, 0, Width - 1, Height - 1), 26);
-        using var bg = new LinearGradientBrush(ClientRectangle, Color.FromArgb(14, 24, 42), Color.FromArgb(48, 18, 34), LinearGradientMode.ForwardDiagonal);
-        e.Graphics.FillPath(bg, path);
-
-        DrawLightRibbon(e.Graphics);
-        DrawOrbit(e.Graphics, Width - 76, Height / 2f, 30, 25, Theme.Orange);
-        DrawOrbit(e.Graphics, Width - 76, Height / 2f, 20, 205, Theme.Cyan);
-
-        using var title = new Font("Segoe UI Variable Display", 20.5f, FontStyle.Bold);
-        using var subtitle = new Font("Segoe UI", 9.5f);
-        using var titleBrush = new SolidBrush(Color.White);
-        using var subtitleBrush = new SolidBrush(Theme.Muted);
-        e.Graphics.DrawString("ASUS Keyboard FX", title, titleBrush, 18, 14);
-        e.Graphics.DrawString("Effets 4 zones + Ambilight", subtitle, subtitleBrush, 20, 51);
-    }
-
-    private static void DrawLightRibbon(Graphics graphics)
-    {
-        var colors = new[] { Theme.Cyan, Theme.Mint, Theme.Orange, Theme.Rose };
-        for (var i = 0; i < colors.Length; i++)
+        e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        var area = new RectangleF(Padding.Left, Padding.Top, Width - Padding.Horizontal, Height - Padding.Vertical);
+        using var brush = new SolidBrush(ForeColor);
+        using var format = Ui.Format(Alignment);
+        if (WordWrap)
         {
-            var x = 18 + i * 42;
-            using var pen = new Pen(Color.FromArgb(150, colors[i]), 4) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            graphics.DrawLine(pen, x, 72, x + 28, 72);
+            format.FormatFlags &= ~StringFormatFlags.NoWrap;
         }
-    }
 
-    private static void DrawOrbit(Graphics graphics, float cx, float cy, float radius, float angleDegrees, Color color)
-    {
-        using var pen = new Pen(Color.FromArgb(150, color), 5) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-        using var dot = new SolidBrush(color);
-        graphics.DrawArc(pen, cx - radius, cy - radius, radius * 2, radius * 2, angleDegrees, 95);
-        var angle = angleDegrees * Math.PI / 180.0;
-        graphics.FillEllipse(dot, cx + (float)Math.Cos(angle) * radius - 4, cy + (float)Math.Sin(angle) * radius - 4, 8, 8);
+        e.Graphics.DrawString(Text, Font, brush, area, format);
     }
 }
 
-internal sealed class FilterChip : Control
+/// <summary>Horizontal category selector (replaces the native ComboBox, which renders badly on glass).</summary>
+internal sealed class ChipBar : Control
 {
-    private bool _active;
+    private readonly List<string> _items = [];
+    private readonly List<RectangleF> _bounds = [];
+    private int _selected = -1;
+    private int _hover = -1;
 
-    public bool Active
+    public event EventHandler? SelectedIndexChanged;
+
+    public string? SelectedItem => _selected >= 0 && _selected < _items.Count ? _items[_selected] : null;
+
+    public ChipBar()
     {
-        get => _active;
-        set
+        SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        BackColor = Color.Transparent;
+        Font = new Font("Segoe UI Semibold", 8.5f);
+        Cursor = Cursors.Hand;
+    }
+
+    public void SetItems(IEnumerable<string> items, string? selected)
+    {
+        _items.Clear();
+        _items.AddRange(items);
+        _selected = Math.Max(0, _items.IndexOf(selected ?? ""));
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        LayoutChips(g);
+
+        using var format = Ui.Format(ContentAlignment.MiddleCenter);
+        for (var i = 0; i < _items.Count; i++)
         {
-            _active = value;
-            ForeColor = value ? Color.FromArgb(4, 12, 18) : Theme.Text;
+            var rect = _bounds[i];
+            using var path = Ui.RoundRect(rect, rect.Height / 2f);
+            var selected = i == _selected;
+            var fillAlpha = selected ? 235 : i == _hover ? 40 : 18;
+            using var fill = new SolidBrush(selected ? Color.FromArgb(fillAlpha, Theme.Text) : Color.FromArgb(fillAlpha, 255, 255, 255));
+            g.FillPath(fill, path);
+            using var text = new SolidBrush(selected ? Theme.Ink : Theme.Soft);
+            g.DrawString(_items[i], Font, text, rect, format);
+        }
+    }
+
+    private void LayoutChips(Graphics g)
+    {
+        _bounds.Clear();
+        if (_items.Count == 0)
+        {
+            return;
+        }
+
+        const float gap = 5f;
+        var widths = _items.Select(item => g.MeasureString(item, Font).Width).ToArray();
+        var free = Width - widths.Sum() - gap * (_items.Count - 1);
+        var pad = Math.Clamp(free / (_items.Count * 2f), 2f, 12f);
+        var x = 0f;
+        for (var i = 0; i < _items.Count; i++)
+        {
+            var w = widths[i] + pad * 2;
+            _bounds.Add(new RectangleF(x, 1, w, Height - 3));
+            x += w + gap;
+        }
+    }
+
+    private int HitTest(Point point)
+    {
+        for (var i = 0; i < _bounds.Count; i++)
+        {
+            if (_bounds[i].Contains(point))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        var hit = HitTest(e.Location);
+        if (hit != _hover)
+        {
+            _hover = hit;
             Invalidate();
         }
     }
 
-    public FilterChip(string text)
+    protected override void OnMouseLeave(EventArgs e)
     {
-        Text = text;
-        Height = 28;
-        Width = Math.Max(72, TextRenderer.MeasureText(text, new Font("Segoe UI Semibold", 8.6f, FontStyle.Bold)).Width + 28);
-        Padding = new Padding(12, 0, 12, 0);
-        Margin = new Padding(0, 3, 7, 4);
-        Font = new Font("Segoe UI Semibold", 8.6f, FontStyle.Bold);
-        Cursor = Cursors.Hand;
-        DoubleBuffered = true;
+        _hover = -1;
+        Invalidate();
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        var hit = HitTest(e.Location);
+        if (hit >= 0 && hit != _selected)
+        {
+            _selected = hit;
+            Invalidate();
+            SelectedIndexChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+}
+
+/// <summary>Scrollable, owner-drawn effect list (replaces the native ListBox).</summary>
+internal sealed class EffectListView : Control
+{
+    private const int RowHeight = 40;
+    private readonly List<EffectDef> _items = [];
+    private int _selected = -1;
+    private int _hover = -1;
+    private int _scroll;
+
+    public event EventHandler? SelectedIndexChanged;
+    public event EventHandler? ItemActivated;
+
+    public Func<EffectDef, bool> IsActive { get; set; } = _ => false;
+    public IReadOnlyList<EffectDef> Items => _items;
+    public EffectDef? SelectedItem => _selected >= 0 && _selected < _items.Count ? _items[_selected] : null;
+
+    public int SelectedIndex
+    {
+        get => _selected;
+        set
+        {
+            var next = _items.Count == 0 ? -1 : Math.Clamp(value, 0, _items.Count - 1);
+            if (next == _selected)
+            {
+                return;
+            }
+
+            _selected = next;
+            EnsureVisible(next);
+            Invalidate();
+            SelectedIndexChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public EffectListView()
+    {
+        SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+        BackColor = Color.Transparent;
+        TabStop = true;
+        Font = new Font("Segoe UI Semibold", 10f);
+    }
+
+    public void SetItems(IEnumerable<EffectDef> items)
+    {
+        _items.Clear();
+        _items.AddRange(items);
+        _selected = -1;
+        _hover = -1;
+        _scroll = 0;
+        Invalidate();
+    }
+
+    private int MaxScroll => Math.Max(0, _items.Count * RowHeight - (Height - 8));
+
+    private void EnsureVisible(int index)
+    {
+        if (index < 0)
+        {
+            return;
+        }
+
+        var top = index * RowHeight;
+        if (top < _scroll)
+        {
+            _scroll = top;
+        }
+        else if (top + RowHeight > _scroll + Height - 8)
+        {
+            _scroll = top + RowHeight - (Height - 8);
+        }
+
+        _scroll = Math.Clamp(_scroll, 0, MaxScroll);
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        var rect = new RectangleF(0, 0, Width - 1, Height - 1);
-        using var path = Ui.RoundRect(rect, 15);
-        using var fill = _active
-            ? new LinearGradientBrush(ClientRectangle, Theme.Cyan, Theme.Mint, LinearGradientMode.Horizontal)
-            : new LinearGradientBrush(ClientRectangle, Color.FromArgb(18, 25, 37), Color.FromArgb(10, 15, 23), LinearGradientMode.Vertical);
-        using var border = new Pen(_active ? Color.FromArgb(110, 255, 255, 255) : Color.FromArgb(36, 48, 66), 1);
-        using var textBrush = new SolidBrush(ForeColor);
-        e.Graphics.FillPath(fill, path);
-        e.Graphics.DrawPath(border, path);
-        var textSize = e.Graphics.MeasureString(Text, Font);
-        e.Graphics.DrawString(Text, Font, textBrush, (Width - textSize.Width) / 2f, (Height - textSize.Height) / 2f - 1);
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+
+        using (var card = Ui.RoundRect(new RectangleF(0, 0, Width - 1, Height - 1), 14))
+        using (var cardFill = new SolidBrush(Theme.Glass))
+        using (var cardBorder = new Pen(Theme.GlassBorder))
+        {
+            g.FillPath(cardFill, card);
+            g.DrawPath(cardBorder, card);
+        }
+
+        var clip = new Rectangle(4, 4, Width - 8, Height - 8);
+        g.SetClip(clip);
+        using var small = new Font("Segoe UI", 8f);
+        using var nameFormat = Ui.Format(ContentAlignment.MiddleLeft);
+        using var tagFormat = Ui.Format(ContentAlignment.MiddleRight);
+
+        var first = Math.Max(0, _scroll / RowHeight);
+        for (var i = first; i < _items.Count; i++)
+        {
+            var y = clip.Top + i * RowHeight - _scroll;
+            if (y > clip.Bottom)
+            {
+                break;
+            }
+
+            var effect = _items[i];
+            var row = new RectangleF(clip.Left, y, clip.Width - 6, RowHeight - 2);
+            var selected = i == _selected;
+            var active = IsActive(effect);
+
+            if (selected || i == _hover)
+            {
+                using var rowPath = Ui.RoundRect(row, 10);
+                using var rowFill = new SolidBrush(Color.FromArgb(selected ? (Focused ? 46 : 34) : 20, 255, 255, 255));
+                g.FillPath(rowFill, rowPath);
+            }
+
+            // Accent dot with a soft halo.
+            var cy = row.Top + row.Height / 2f;
+            using (var halo = new SolidBrush(Color.FromArgb(active ? 90 : 45, effect.Accent)))
+            {
+                g.FillEllipse(halo, row.Left + 8, cy - 8, 16, 16);
+            }
+
+            using (var dot = new SolidBrush(effect.Accent))
+            {
+                g.FillEllipse(dot, row.Left + 12, cy - 4, 8, 8);
+            }
+
+            var textRect = new RectangleF(row.Left + 34, row.Top, row.Width - 96, row.Height);
+            using (var text = new SolidBrush(active ? Theme.Text : Color.FromArgb(225, Theme.Text)))
+            {
+                g.DrawString(effect.Name, Font, text, textRect, nameFormat);
+            }
+
+            var tagRect = new RectangleF(row.Right - 92, row.Top, 82, row.Height);
+            using var tag = new SolidBrush(active ? Theme.Mint : Theme.Muted);
+            g.DrawString(active ? "● actif" : effect.Group, small, tag, tagRect, tagFormat);
+        }
+
+        g.ResetClip();
+
+        // Thin scroll indicator.
+        if (MaxScroll > 0)
+        {
+            var trackHeight = clip.Height - 8f;
+            var thumbHeight = Math.Max(24f, trackHeight * clip.Height / (_items.Count * RowHeight));
+            var thumbTop = clip.Top + 4 + (trackHeight - thumbHeight) * _scroll / MaxScroll;
+            using var thumbPath = Ui.RoundRect(new RectangleF(Width - 8, thumbTop, 3, thumbHeight), 1.5f);
+            using var thumb = new SolidBrush(Color.FromArgb(90, 255, 255, 255));
+            g.FillPath(thumb, thumbPath);
+        }
     }
 
-    protected override void OnMouseEnter(EventArgs e)
+    private int HitTest(Point point)
     {
-        base.OnMouseEnter(e);
-        Invalidate();
+        if (point.X < 4 || point.X > Width - 10 || point.Y < 4 || point.Y > Height - 4)
+        {
+            return -1;
+        }
+
+        var index = (point.Y - 4 + _scroll) / RowHeight;
+        return index < _items.Count ? index : -1;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        var hit = HitTest(e.Location);
+        if (hit != _hover)
+        {
+            _hover = hit;
+            Cursor = hit >= 0 ? Cursors.Hand : Cursors.Default;
+            Invalidate();
+        }
     }
 
     protected override void OnMouseLeave(EventArgs e)
     {
-        base.OnMouseLeave(e);
+        _hover = -1;
+        Invalidate();
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        Focus();
+        var hit = HitTest(e.Location);
+        if (hit >= 0)
+        {
+            SelectedIndex = hit;
+        }
+    }
+
+    protected override void OnMouseDoubleClick(MouseEventArgs e)
+    {
+        base.OnMouseDoubleClick(e);
+        if (HitTest(e.Location) >= 0)
+        {
+            ItemActivated?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        if ((ModifierKeys & Keys.Control) != Keys.Control)
+        {
+            _scroll = Math.Clamp(_scroll - Math.Sign(e.Delta) * RowHeight, 0, MaxScroll);
+            _hover = HitTest(PointToClient(MousePosition));
+            Invalidate();
+        }
+
+        base.OnMouseWheel(e);
+    }
+
+    protected override bool IsInputKey(Keys keyData) =>
+        keyData is Keys.Up or Keys.Down or Keys.PageUp or Keys.PageDown or Keys.Home or Keys.End || base.IsInputKey(keyData);
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        var page = Math.Max(1, (Height - 8) / RowHeight);
+        switch (e.KeyCode)
+        {
+            case Keys.Up: SelectedIndex = Math.Max(0, _selected - 1); e.Handled = true; break;
+            case Keys.Down: SelectedIndex = _selected + 1; e.Handled = true; break;
+            case Keys.PageUp: SelectedIndex = Math.Max(0, _selected - page); e.Handled = true; break;
+            case Keys.PageDown: SelectedIndex = _selected + page; e.Handled = true; break;
+            case Keys.Home: SelectedIndex = 0; e.Handled = true; break;
+            case Keys.End: SelectedIndex = _items.Count - 1; e.Handled = true; break;
+        }
+
+        base.OnKeyDown(e);
+    }
+
+    protected override void OnGotFocus(EventArgs e)
+    {
+        base.OnGotFocus(e);
+        Invalidate();
+    }
+
+    protected override void OnLostFocus(EventArgs e)
+    {
+        base.OnLostFocus(e);
         Invalidate();
     }
 }
 
 internal sealed class PillButton : Button
 {
+    private bool _hover;
+    private bool _pressed;
+
+    /// <summary>Draw only the text (and a faint hover fill), e.g. for the close button.</summary>
+    public bool Ghost { get; set; }
+
+    /// <summary>Show a small accent dot before the text.</summary>
+    public bool ShowDot { get; set; }
+
     public PillButton()
     {
+        SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
         FlatStyle = FlatStyle.Flat;
         FlatAppearance.BorderSize = 0;
-        DoubleBuffered = true;
+        UseVisualStyleBackColor = false;
+    }
+
+    /// <summary>Accent color of the button (its background stays transparent).</summary>
+    public Color Accent { get; set; } = Theme.Cyan;
+
+    protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { _hover = false; _pressed = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { _pressed = true; Invalidate(); base.OnMouseDown(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
+
+    protected override void OnPaintBackground(PaintEventArgs pevent)
+    {
+        // Let the parent (glass) show through.
+        if (Parent is not null)
+        {
+            InvokePaintBackground(Parent, pevent);
+        }
     }
 
     protected override void OnPaint(PaintEventArgs pevent)
     {
-        pevent.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var path = Ui.RoundRect(new RectangleF(0, 0, Width - 1, Height - 1), 13);
-        using var fill = new LinearGradientBrush(ClientRectangle, BackColor, Ui.Lighten(BackColor, 0.18), LinearGradientMode.ForwardDiagonal);
-        using var border = new Pen(Color.FromArgb(55, 255, 255, 255), 1);
-        using var textBrush = new SolidBrush(ForeColor);
-        pevent.Graphics.FillPath(fill, path);
-        pevent.Graphics.DrawPath(border, path);
-        var textSize = pevent.Graphics.MeasureString(Text, Font);
-        pevent.Graphics.DrawString(Text, Font, textBrush, (Width - textSize.Width) / 2f, (Height - textSize.Height) / 2f - 1);
+        var g = pevent.Graphics;
+        OnPaintBackground(pevent);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        using var path = Ui.RoundRect(rect, Math.Min(10f, rect.Height / 2f));
+
+        if (Ghost)
+        {
+            if (_hover)
+            {
+                using var hoverFill = new SolidBrush(Color.FromArgb(_pressed ? 50 : 30, 255, 255, 255));
+                g.FillPath(hoverFill, path);
+            }
+        }
+        else
+        {
+            var alpha = _pressed ? 90 : _hover ? 64 : 38;
+            using var fill = new SolidBrush(Color.FromArgb(alpha, Accent));
+            using var border = new Pen(Color.FromArgb(_hover ? 150 : 90, Accent), 1f);
+            g.FillPath(fill, path);
+            g.DrawPath(border, path);
+        }
+
+        using var format = Ui.Format(ContentAlignment.MiddleCenter);
+        using var textBrush = new SolidBrush(Ghost ? (_hover ? Theme.Text : Theme.Muted) : Theme.Text);
+        if (ShowDot)
+        {
+            var textWidth = g.MeasureString(Text, Font).Width;
+            var start = (Width - textWidth - 12) / 2f;
+            using var dot = new SolidBrush(Accent);
+            g.FillEllipse(dot, start, Height / 2f - 3.5f, 7, 7);
+            using var left = Ui.Format(ContentAlignment.MiddleLeft);
+            g.DrawString(Text, Font, textBrush, new RectangleF(start + 12, 0, textWidth + 4, Height), left);
+        }
+        else
+        {
+            g.DrawString(Text, Font, textBrush, new RectangleF(0, 0, Width, Height - 1), format);
+        }
     }
 }
 
@@ -1417,7 +1730,8 @@ internal sealed class IntensitySlider : Control
 
     public IntensitySlider()
     {
-        DoubleBuffered = true;
+        SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        BackColor = Color.Transparent;
         Cursor = Cursors.Hand;
         Height = 32;
     }
@@ -1425,25 +1739,23 @@ internal sealed class IntensitySlider : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        var track = new RectangleF(4, Height / 2f - 5, Width - 8, 10);
+        var track = new RectangleF(8, Height / 2f - 3, Width - 16, 6);
         var ratio = Maximum == Minimum ? 0 : (_value - Minimum) / (float)(Maximum - Minimum);
-        var fill = new RectangleF(track.X, track.Y, Math.Max(10, track.Width * ratio), track.Height);
+        var fill = new RectangleF(track.X, track.Y, Math.Max(6, track.Width * ratio), track.Height);
         var knobX = track.X + track.Width * ratio;
 
-        using var trackPath = Ui.RoundRect(track, 5);
-        using var trackBrush = new SolidBrush(Color.FromArgb(25, 35, 50));
+        using var trackPath = Ui.RoundRect(track, 3);
+        using var trackBrush = new SolidBrush(Color.FromArgb(40, 255, 255, 255));
         e.Graphics.FillPath(trackBrush, trackPath);
 
-        using var fillPath = Ui.RoundRect(fill, 5);
-        using var fillBrush = new LinearGradientBrush(fill, Theme.Cyan, Theme.Orange, LinearGradientMode.Horizontal);
+        using var fillPath = Ui.RoundRect(fill, 3);
+        using var fillBrush = new LinearGradientBrush(new RectangleF(track.X, track.Y, track.Width, track.Height), Theme.Cyan, Theme.Grape, LinearGradientMode.Horizontal);
         e.Graphics.FillPath(fillBrush, fillPath);
 
-        using var glow = new SolidBrush(Color.FromArgb(55, Theme.Cyan));
+        using var glow = new SolidBrush(Color.FromArgb(50, Theme.Cyan));
         using var knob = new SolidBrush(Color.White);
-        using var ring = new Pen(Color.FromArgb(180, Theme.Cyan), 2);
-        e.Graphics.FillEllipse(glow, knobX - 12, Height / 2f - 12, 24, 24);
+        e.Graphics.FillEllipse(glow, knobX - 11, Height / 2f - 11, 22, 22);
         e.Graphics.FillEllipse(knob, knobX - 7, Height / 2f - 7, 14, 14);
-        e.Graphics.DrawEllipse(ring, knobX - 7, Height / 2f - 7, 14, 14);
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
@@ -1470,286 +1782,27 @@ internal sealed class IntensitySlider : Control
 
     private void UpdateFromMouse(int x)
     {
-        var ratio = Math.Clamp((x - 4) / (float)Math.Max(1, Width - 8), 0f, 1f);
+        var ratio = Math.Clamp((x - 8) / (float)Math.Max(1, Width - 16), 0f, 1f);
         Value = Minimum + (int)Math.Round((Maximum - Minimum) * ratio);
     }
 }
 
-internal sealed class FxTile : Control
-{
-    private readonly LivePreview _preview;
-    private readonly PillButton _applyButton;
-    private readonly PillButton _testButton;
-    private bool _active;
-
-    public event EventHandler<EffectDef>? PreviewRequested;
-    public event EventHandler<EffectDef>? ApplyRequested;
-    public EffectDef Effect { get; }
-
-    public bool Active
-    {
-        get => _active;
-        set
-        {
-            _active = value;
-            _applyButton.Text = value ? "Actif" : "Lancer";
-            _applyButton.BackColor = value ? Theme.Cyan : Color.FromArgb(30, 41, 59);
-            _applyButton.ForeColor = value ? Color.FromArgb(6, 14, 20) : Color.White;
-            Invalidate();
-        }
-    }
-
-    public double PreviewIntensity
-    {
-        get => _preview.Intensity;
-        set => _preview.Intensity = value;
-    }
-
-    public FxTile(EffectDef effect)
-    {
-        Effect = effect;
-        Height = 98;
-        Margin = new Padding(0, 0, 0, 12);
-        DoubleBuffered = true;
-        BackColor = Theme.Deep;
-
-        _preview = new LivePreview(effect, animated: false)
-        {
-            Dock = DockStyle.Right,
-            Width = 96,
-            Margin = new Padding(8, 12, 12, 12)
-        };
-
-        _applyButton = new PillButton
-        {
-            Text = "Lancer",
-            Width = 78,
-            Height = 30,
-            BackColor = Color.FromArgb(30, 41, 59),
-            ForeColor = Color.White,
-            Cursor = Cursors.Hand,
-            Font = new Font("Segoe UI Semibold", 9f, FontStyle.Bold)
-        };
-        _applyButton.Click += (_, _) => ApplyRequested?.Invoke(this, Effect);
-
-        _testButton = new PillButton
-        {
-            Text = "Tester 5s",
-            Width = 82,
-            Height = 30,
-            BackColor = Color.FromArgb(18, 29, 45),
-            ForeColor = Theme.Cyan,
-            Cursor = Cursors.Hand,
-            Font = new Font("Segoe UI Semibold", 9f, FontStyle.Bold),
-            Margin = new Padding(0, 0, 8, 0)
-        };
-        _testButton.Click += (_, _) => PreviewRequested?.Invoke(this, Effect);
-
-        var textHost = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            Padding = new Padding(18, 10, 8, 8),
-            RowCount = 4,
-            ColumnCount = 1
-        };
-        textHost.RowStyles.Add(new RowStyle(SizeType.Absolute, 23));
-        textHost.RowStyles.Add(new RowStyle(SizeType.Absolute, 16));
-        textHost.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        textHost.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
-
-        var title = new Label
-        {
-            Text = effect.Name,
-            Dock = DockStyle.Fill,
-            Margin = new Padding(0),
-            Font = new Font("Segoe UI Semibold", 11.8f, FontStyle.Bold),
-            ForeColor = Color.White
-        };
-        var meta = new Label
-        {
-            Text = effect.Group,
-            Dock = DockStyle.Fill,
-            Margin = new Padding(0),
-            Font = new Font("Segoe UI", 8.8f),
-            ForeColor = effect.Accent
-        };
-        var desc = new Label
-        {
-            Text = effect.Description,
-            Dock = DockStyle.Fill,
-            Margin = new Padding(0, 2, 8, 0),
-            Font = new Font("Segoe UI", 9f),
-            ForeColor = Theme.Muted,
-            AutoEllipsis = true
-        };
-        var buttonHost = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Margin = new Padding(0, 2, 0, 0)
-        };
-        buttonHost.Controls.Add(_testButton);
-        buttonHost.Controls.Add(_applyButton);
-
-        textHost.Controls.Add(title, 0, 0);
-        textHost.Controls.Add(meta, 0, 1);
-        textHost.Controls.Add(desc, 0, 2);
-        textHost.Controls.Add(buttonHost, 0, 3);
-        Controls.Add(textHost);
-        Controls.Add(_preview);
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var path = Ui.RoundRect(new RectangleF(0, 0, Width - 1, Height - 1), 22);
-        using var bg = new LinearGradientBrush(ClientRectangle, Color.FromArgb(10, 16, 25), Color.FromArgb(4, 8, 13), LinearGradientMode.ForwardDiagonal);
-        using var border = new Pen(_active ? Effect.Accent : Color.FromArgb(22, 32, 46), _active ? 2.0f : 1f);
-        using var glow = new SolidBrush(Color.FromArgb(_active ? 68 : 18, Effect.Accent));
-        e.Graphics.FillPath(bg, path);
-        e.Graphics.FillEllipse(glow, Width - 160, 12, 42, 42);
-        using var side = new Pen(Color.FromArgb(_active ? 220 : 120, Effect.Accent), 3) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-        e.Graphics.DrawLine(side, 9, 22, 9, Height - 22);
-        e.Graphics.DrawPath(border, path);
-        base.OnPaint(e);
-    }
-}
-
-internal sealed class LivePreview : Control
-{
-    private readonly System.Windows.Forms.Timer? _timer;
-    private readonly DateTime _startedAt = DateTime.UtcNow;
-    private EffectDef _effect;
-    private double _intensity = 1.0;
-
-    public EffectDef Effect
-    {
-        get => _effect;
-        set
-        {
-            _effect = value;
-            Invalidate();
-        }
-    }
-
-    public double Intensity
-    {
-        get => _intensity;
-        set
-        {
-            _intensity = value;
-            Invalidate();
-        }
-    }
-
-    public LivePreview(EffectDef effect, bool animated = true)
-    {
-        _effect = effect;
-        DoubleBuffered = true;
-        if (animated)
-        {
-            _timer = new System.Windows.Forms.Timer { Interval = 90 };
-            _timer.Tick += (_, _) =>
-            {
-                if (Visible)
-                {
-                    Invalidate();
-                }
-            };
-            _timer.Start();
-        }
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var path = Ui.RoundRect(new RectangleF(0, 0, Width - 1, Height - 1), 18);
-        using var bg = new LinearGradientBrush(ClientRectangle, Color.FromArgb(5, 10, 16), Color.FromArgb(15, 23, 35), LinearGradientMode.Vertical);
-        e.Graphics.FillPath(bg, path);
-
-        var elapsed = (DateTime.UtcNow - _startedAt).TotalSeconds;
-        var zones = Effect.Frame(elapsed, Intensity);
-        DrawKeyboard(e.Graphics, new RectangleF(10, 14, Width - 20, Height * 0.50f), zones);
-        DrawBar(e.Graphics, new RectangleF(14, Height - 26, Width - 28, 9), zones);
-    }
-
-    private static void DrawKeyboard(Graphics graphics, RectangleF rect, IReadOnlyList<Color> colors)
-    {
-        using var shell = new SolidBrush(Color.FromArgb(18, 26, 38));
-        using var path = Ui.RoundRect(rect, 14);
-        graphics.FillPath(shell, path);
-
-        var zoneWidth = rect.Width / 4f;
-        for (var zone = 0; zone < 4; zone++)
-        {
-            var zoneRect = new RectangleF(rect.X + zone * zoneWidth + 3, rect.Y + 3, zoneWidth - 6, rect.Height - 6);
-            using var zoneBrush = new SolidBrush(colors[zone]);
-            using var zonePath = Ui.RoundRect(zoneRect, 9);
-            graphics.FillPath(zoneBrush, zonePath);
-
-            using var keyBrush = new SolidBrush(Color.FromArgb(42, 4, 8, 13));
-            for (var row = 0; row < 3; row++)
-            {
-                for (var col = 0; col < 3; col++)
-                {
-                    var key = new RectangleF(
-                        zoneRect.X + col * zoneRect.Width / 3f + 2,
-                        zoneRect.Y + row * zoneRect.Height / 3f + 2,
-                        zoneRect.Width / 3f - 4,
-                        zoneRect.Height / 3f - 4);
-                    using var keyPath = Ui.RoundRect(key, 3);
-                    graphics.FillPath(keyBrush, keyPath);
-                }
-            }
-        }
-    }
-
-    private static void DrawBar(Graphics graphics, RectangleF rect, IReadOnlyList<Color> colors)
-    {
-        var zoneWidth = rect.Width / 4f;
-        for (var zone = 0; zone < 4; zone++)
-        {
-            var zoneRect = new RectangleF(rect.X + zone * zoneWidth, rect.Y, zoneWidth + 1, rect.Height);
-            using var brush = new SolidBrush(colors[zone]);
-            graphics.FillRectangle(brush, zoneRect);
-        }
-
-        using var border = new Pen(Color.FromArgb(100, 255, 255, 255), 1);
-        using var path = Ui.RoundRect(rect, 5);
-        graphics.DrawPath(border, path);
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing)
-        {
-            _timer?.Dispose();
-        }
-
-        base.Dispose(disposing);
-    }
-}
-
+/// <summary>Translucent rounded card.</summary>
 internal sealed class GlowPanel : Panel
 {
-    public Color Main { get; set; } = Theme.Card;
-    public Color Accent { get; set; } = Theme.Cyan;
-
     public GlowPanel()
     {
-        DoubleBuffered = true;
+        SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        BackColor = Color.Transparent;
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var path = Ui.RoundRect(new RectangleF(0, 0, Width - 1, Height - 1), 24);
-        using var bg = new LinearGradientBrush(ClientRectangle, Main, Color.FromArgb(8, 12, 18), LinearGradientMode.ForwardDiagonal);
-        using var border = new Pen(Color.FromArgb(40, Accent), 1);
-        using var glow = new SolidBrush(Color.FromArgb(24, Accent));
-        e.Graphics.FillPath(bg, path);
-        e.Graphics.FillEllipse(glow, Width - 120, -70, 180, 180);
+        using var path = Ui.RoundRect(new RectangleF(0, 0, Width - 1, Height - 1), 14);
+        using var fill = new SolidBrush(Theme.Glass);
+        using var border = new Pen(Theme.GlassBorder);
+        e.Graphics.FillPath(fill, path);
         e.Graphics.DrawPath(border, path);
         base.OnPaint(e);
     }
@@ -1860,11 +1913,11 @@ internal static class EffectCatalog
         Make("Neon Comet", "Neon", "Comete blanche avec trainee cyan magenta.", "python", "neon_comet.py --speed 0.13", ["#ffffff","#00eaff","#ff2cf0","#7c3aed"], Ui.Comet),
         Make("Matrix Rain", "Neon", "Pluie digitale laterale adaptee aux 4 zones.", "python", "matrix_rain.py --speed 0.12", ["#22ff6e","#beff5a","#003010","#001208"], Ui.Matrix),
 
-        Make("Lava Wave", "Atmosphere", "Chaud, braise et vague orange plus lente.", "python", "lava_wave.py --speed 0.18", ["#ff461e","#ffaa1e","#fff5b4","#b91c1c"], Ui.Breath),
-        Make("Aurora Drift", "Atmosphere", "Cyan, vert et violet, doux pour usage long.", "python", "aurora_drift.py --speed 0.22", ["#46dcff","#50ffaa","#966eff","#e0fbff"], Ui.SlowOrbit),
-        Make("Deep Ocean", "Atmosphere", "Bleu profond avec reflets froids.", "python", "deep_ocean.py --speed 0.22", ["#1446b4","#28b4e6","#d2f0ff","#0f172a"], Ui.Wave),
-        Make("Storm Mode", "Atmosphere", "Orage bleu avec flashs plus espacés.", "python", "storm_mode.py --speed 0.22", ["#1d4ed8","#93c5fd","#f8fafc","#0f172a"], Ui.Storm),
-        Make("Sunset Drift", "Atmosphere", "Ambiance coucher de soleil lente et chaude.", "python", "sunset_drift.py --speed 0.28", ["#fb7185","#f97316","#facc15","#451a03"], Ui.SlowOrbit),
+        Make("Lava Wave", "Ambiance", "Chaud, braise et vague orange plus lente.", "python", "lava_wave.py --speed 0.18", ["#ff461e","#ffaa1e","#fff5b4","#b91c1c"], Ui.Breath),
+        Make("Aurora Drift", "Ambiance", "Cyan, vert et violet, doux pour usage long.", "python", "aurora_drift.py --speed 0.22", ["#46dcff","#50ffaa","#966eff","#e0fbff"], Ui.SlowOrbit),
+        Make("Deep Ocean", "Ambiance", "Bleu profond avec reflets froids.", "python", "deep_ocean.py --speed 0.22", ["#1446b4","#28b4e6","#d2f0ff","#0f172a"], Ui.Wave),
+        Make("Storm Mode", "Ambiance", "Orage bleu avec flashs plus espacés.", "python", "storm_mode.py --speed 0.22", ["#1d4ed8","#93c5fd","#f8fafc","#0f172a"], Ui.Storm),
+        Make("Sunset Drift", "Ambiance", "Ambiance coucher de soleil lente et chaude.", "python", "sunset_drift.py --speed 0.28", ["#fb7185","#f97316","#facc15","#451a03"], Ui.SlowOrbit),
 
         Make("Radar Sweep", "Jeux", "Balayage tactique vert cyan ralenti.", "python", "radar_sweep.py --speed 0.12", ["#32ffa0","#00beff","#001218","#0f766e"], Ui.Radar),
         Make("Afterburner", "Jeux", "Orange reacteur, bon pour course et action.", "python", "afterburner.py --speed 0.18", ["#ff4d00","#ffb000","#fff1b8","#3b1300"], Ui.Comet),
@@ -1891,6 +1944,24 @@ internal static class Ui
         path.AddArc(rect.X, rect.Bottom - diameter, diameter, diameter, 90, 90);
         path.CloseFigure();
         return path;
+    }
+
+    public static StringFormat Format(ContentAlignment alignment)
+    {
+        var format = new StringFormat(StringFormatFlags.NoWrap) { Trimming = StringTrimming.EllipsisCharacter };
+        format.Alignment = alignment switch
+        {
+            ContentAlignment.TopCenter or ContentAlignment.MiddleCenter or ContentAlignment.BottomCenter => StringAlignment.Center,
+            ContentAlignment.TopRight or ContentAlignment.MiddleRight or ContentAlignment.BottomRight => StringAlignment.Far,
+            _ => StringAlignment.Near
+        };
+        format.LineAlignment = alignment switch
+        {
+            ContentAlignment.TopLeft or ContentAlignment.TopCenter or ContentAlignment.TopRight => StringAlignment.Near,
+            ContentAlignment.BottomLeft or ContentAlignment.BottomCenter or ContentAlignment.BottomRight => StringAlignment.Far,
+            _ => StringAlignment.Center
+        };
+        return format;
     }
 
     public static Color Lighten(Color color, double amount)
@@ -2063,4 +2134,68 @@ internal static class Theme
     public static readonly Color Rose = Color.FromArgb(244, 63, 94);
     public static readonly Color Grape = Color.FromArgb(124, 58, 237);
     public static readonly Color Danger = Color.FromArgb(153, 27, 27);
+    public static readonly Color Border = Color.FromArgb(45, 55, 72);
+    public static readonly Color Ink = Color.FromArgb(15, 23, 42);
+    public static readonly Color Glass = Color.FromArgb(18, 255, 255, 255);
+    public static readonly Color GlassTint = Color.FromArgb(170, 8, 12, 20);
+    public static readonly Color GlassBorder = Color.FromArgb(28, 255, 255, 255);
+}
+
+/// <summary>Windows 11 acrylic backdrop, dark title bar and native rounded corners (falls back to a solid theme elsewhere).</summary>
+internal static class Backdrop
+{
+    private const int DwmwaUseImmersiveDarkMode = 20;
+    private const int DwmwaWindowCornerPreference = 33;
+    private const int DwmwaBorderColor = 34;
+    private const int DwmwaSystemBackdropType = 38;
+    private const int DwmwcpRound = 2;
+    private const int DwmsbtTransientWindow = 3;
+
+    /// <summary>System backdrops need Windows 11 22H2 (build 22621) or later.</summary>
+    public static bool IsSupported => Environment.OSVersion.Version.Build >= 22621;
+
+    public static bool TryApply(IntPtr handle, Color border)
+    {
+        if (!IsSupported)
+        {
+            return false;
+        }
+
+        try
+        {
+            var on = 1;
+            DwmSetWindowAttribute(handle, DwmwaUseImmersiveDarkMode, ref on, sizeof(int));
+            var corner = DwmwcpRound;
+            DwmSetWindowAttribute(handle, DwmwaWindowCornerPreference, ref corner, sizeof(int));
+            var colorRef = border.R | (border.G << 8) | (border.B << 16);
+            DwmSetWindowAttribute(handle, DwmwaBorderColor, ref colorRef, sizeof(int));
+            var margins = new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+            DwmExtendFrameIntoClientArea(handle, ref margins);
+            var backdrop = DwmsbtTransientWindow;
+            return DwmSetWindowAttribute(handle, DwmwaSystemBackdropType, ref backdrop, sizeof(int)) == 0;
+        }
+        catch (DllNotFoundException)
+        {
+            return false;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Margins
+    {
+        public int Left;
+        public int Right;
+        public int Top;
+        public int Bottom;
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref Margins margins);
 }
