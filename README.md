@@ -129,7 +129,7 @@ By default this only shows what would be removed. Add `-Apply` to delete rebuild
 
 ## Other RGB hardware (OpenRGB, WLED)
 
-The Python effects can also drive other lights. Create `%LOCALAPPDATA%\AsusKeyboardFx\outputs.json`:
+Every effect can also drive other lights. Create `%LOCALAPPDATA%\AsusKeyboardFx\outputs.json`:
 
 ```json
 {
@@ -143,7 +143,7 @@ The Python effects can also drive other lights. Create `%LOCALAPPDATA%\AsusKeybo
 - **WLED**: LED strips driven by an ESP32/ESP8266 over Wi-Fi. Give the IP and LED count.
 - Set `"asus": false` on a PC without the ASUS light bar.
 
-The 4 effect zones are stretched as a gradient over every LED. The C# engines (Daily Mirror, Mirror, Cinema Glow, Audio Pulse) still drive the ASUS light bar only.
+All effects, including the C# Ambilight and audio engines, use this file. The 4 effect zones are stretched as a gradient over every LED.
 
 ## Game HUD mode (Wanted Level)
 

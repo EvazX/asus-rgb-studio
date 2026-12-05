@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\shared\AsusHid.cs" Link="AsusHid.cs" />
+    <Compile Include="..\shared\RgbOutputs.cs" Link="RgbOutputs.cs" />
   </ItemGroup>
 </Project>

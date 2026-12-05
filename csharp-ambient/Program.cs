@@ -725,7 +725,7 @@ internal sealed class ScreenSampler : IDisposable
     }
 }
 
-internal sealed class HidController : IDisposable
+internal sealed class AsusBar : IDisposable
 {
     private readonly IntPtr _libraryHandle;
     private readonly HidInitDelegate _hidInit;
@@ -735,7 +735,7 @@ internal sealed class HidController : IDisposable
     private readonly HidErrorDelegate _hidError;
     private IntPtr _device;
 
-    public HidController(string dllPath)
+    public AsusBar(string dllPath)
     {
         _libraryHandle = NativeMethods.LoadLibrary(dllPath);
         if (_libraryHandle == IntPtr.Zero)
@@ -938,4 +938,51 @@ internal static class NativeMethods
     [DllImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool FreeLibrary(IntPtr hModule);
+}
+
+/// <summary>Sends each frame to the ASUS light bar and to the outputs configured in outputs.json.</summary>
+internal sealed class HidController : IDisposable
+{
+    private readonly AsusBar? _asus;
+    private readonly RgbOutputs _extra;
+
+    public HidController(string dllPath)
+    {
+        _extra = RgbOutputs.Open();
+        if (_extra.AsusEnabled)
+        {
+            try
+            {
+                _asus = new AsusBar(dllPath);
+            }
+            catch (Exception ex) when (_extra.HasOutputs)
+            {
+                Console.Error.WriteLine($"ASUS light bar unavailable, using other outputs only: {ex.Message}");
+            }
+        }
+
+        if (_asus is null && !_extra.HasOutputs)
+        {
+            _extra.Dispose();
+            throw new InvalidOperationException("No RGB output enabled. Check outputs.json.");
+        }
+    }
+
+    public void ApplyColors(IReadOnlyList<RgbColor> colors)
+    {
+        _asus?.ApplyColors(colors);
+        _extra.Send(colors.Select(c => (c.R, c.G, c.B)).ToArray());
+    }
+
+    public void CloseDevice() => _asus?.CloseDevice();
+
+    public bool TryOpenDevice() => _asus?.TryOpenDevice() ?? true;
+
+    public void Reopen(TimeSpan timeout) => _asus?.Reopen(timeout);
+
+    public void Dispose()
+    {
+        _asus?.Dispose();
+        _extra.Dispose();
+    }
 }

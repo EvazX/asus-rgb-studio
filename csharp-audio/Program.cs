@@ -163,12 +163,12 @@ internal static class AppConstants
     public const int StaticMode = 0x00;
 }
 
-internal sealed class HidController : IDisposable
+internal sealed class AsusBar : IDisposable
 {
     private readonly HidApi _hidApi;
     private readonly IntPtr _handle;
 
-    public HidController(string hidApiPath)
+    public AsusBar(string hidApiPath)
     {
         _hidApi = new HidApi(hidApiPath);
         _hidApi.Init();
@@ -357,4 +357,45 @@ internal interface IAudioMeterInformation
     int GetMeteringChannelCount(out int pnChannelCount);
     int GetChannelsPeakValues(int u32ChannelCount, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 0)] float[] afPeakValues);
     int QueryHardwareSupport(out int pdwHardwareSupportMask);
+}
+
+/// <summary>Sends each frame to the ASUS light bar and to the outputs configured in outputs.json.</summary>
+internal sealed class HidController : IDisposable
+{
+    private readonly AsusBar? _asus;
+    private readonly RgbOutputs _extra;
+
+    public HidController(string dllPath)
+    {
+        _extra = RgbOutputs.Open();
+        if (_extra.AsusEnabled)
+        {
+            try
+            {
+                _asus = new AsusBar(dllPath);
+            }
+            catch (Exception ex) when (_extra.HasOutputs)
+            {
+                Console.Error.WriteLine($"ASUS light bar unavailable, using other outputs only: {ex.Message}");
+            }
+        }
+
+        if (_asus is null && !_extra.HasOutputs)
+        {
+            _extra.Dispose();
+            throw new InvalidOperationException("No RGB output enabled. Check outputs.json.");
+        }
+    }
+
+    public void ApplyColors(IReadOnlyList<RgbColor> colors)
+    {
+        _asus?.ApplyColors(colors.ToArray());
+        _extra.Send(colors.Select(c => (c.R, c.G, c.B)).ToArray());
+    }
+
+    public void Dispose()
+    {
+        _asus?.Dispose();
+        _extra.Dispose();
+    }
 }
