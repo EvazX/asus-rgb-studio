@@ -2027,10 +2027,20 @@ internal static class GameProfileCatalog
     [
         new("Cyberpunk 2077", ["Cyberpunk2077"], "Cyberpunk"),
         new("GTA V / GTA VI", ["GTA5", "GTA5_Enhanced", "GTA6"], "Wanted Level"),
-        new("Forza Horizon", ["ForzaHorizon4", "ForzaHorizon5"], "Radar Sweep"),
+        new("Forza Horizon", ["ForzaHorizon4", "ForzaHorizon5"], "Festival"),
         new("Watch Dogs", ["WatchDogs", "WatchDogs2", "WatchDogsLegion"], "DedSec Glitch"),
         new("Red Dead Redemption 2", ["RDR2"], "Frontier Dust"),
-        new("Minecraft Bedrock", ["Minecraft.Windows"], "Deep Ocean")
+        new("Minecraft Bedrock", ["Minecraft.Windows"], "Overworld"),
+        new("Fortnite", ["FortniteClient-Win64-Shipping"], "Storm Zone"),
+        new("Valorant", ["VALORANT-Win64-Shipping"], "Spike Plant"),
+        new("League of Legends", ["League of Legends"], "Hextech"),
+        new("Counter-Strike 2", ["cs2"], "T vs CT"),
+        new("Rocket League", ["RocketLeague"], "Kickoff"),
+        new("Call of Duty", ["cod", "cod24-cod", "ModernWarfare"], "Tactical Ops"),
+        new("Elden Ring", ["eldenring"], "Golden Grace"),
+        new("Apex Legends", ["r5apex", "r5apex_dx12"], "Arena Red"),
+        new("Overwatch 2", ["Overwatch"], "Payload"),
+        new("Death Stranding", ["ds", "DeathStranding"], "Strand")
     ];
 }
 
@@ -2123,6 +2133,18 @@ internal static class EffectCatalog
 
         Make("Vice Beach", "Jeux", "Coucher de soleil neon facon GTA VI : rose, orange, lagon, et un flash police de temps en temps.", "python", "vice_beach.py --speed 0.06 --wanted-every 18", ["#ff2e88","#ff7832","#ffc857","#19d3c5","#6e28a0"], Ui.Vice),
         Make("Wanted Level", "Jeux", "Lit les etoiles de recherche de GTA a l'ecran et fait flasher le clavier facon police. Lecture d'ecran seulement, rien dans le jeu.", "python", "game_hud.py --profile gta5", ["#ff1428","#1446ff"], Ui.Police),
+        Make("Festival", "Jeux", "Festival de course : rose, orange et cyan qui defilent (Forza Horizon).", "python", "game_theme.py --theme festival", ["#ff2d95","#ff8a00","#00d4ff","#7c3aed"], Ui.SlowOrbit),
+        Make("Overworld", "Jeux", "Herbe, terre et ciel en douceur (Minecraft).", "python", "game_theme.py --theme overworld", ["#5fbf3a","#8b5a2b","#7ec8ff","#3a7d24"], Ui.SlowOrbit),
+        Make("Storm Zone", "Jeux", "Violet tempete avec eclairs jaunes (Fortnite).", "python", "game_theme.py --theme storm-zone", ["#8a2be2","#2f6bff","#ffd400","#c026d3"], Ui.Breath),
+        Make("Spike Plant", "Jeux", "Rouge tactique sur fond sombre, flash blanc regulier (Valorant).", "python", "game_theme.py --theme spike", ["#ff4655","#0f1923","#ece8e1","#ff4655"], Ui.Breath),
+        Make("Hextech", "Jeux", "Or et bleu hextech (League of Legends).", "python", "game_theme.py --theme hextech", ["#c8aa6e","#0ac8b9","#005a82","#f0e6d2"], Ui.SlowOrbit),
+        Make("T vs CT", "Jeux", "Orange terroriste a gauche, bleu CT a droite (Counter-Strike 2).", "python", "game_theme.py --theme t-vs-ct", ["#e0a526","#5d79ae"], Ui.Split),
+        Make("Kickoff", "Jeux", "Equipe orange contre equipe bleue (Rocket League).", "python", "game_theme.py --theme kickoff", ["#ff8a00","#1e7bff"], Ui.Split),
+        Make("Tactical Ops", "Jeux", "Vert militaire et ambre (Call of Duty).", "python", "game_theme.py --theme warzone", ["#9acd32","#3b4a2a","#ffb000","#1a1f14"], Ui.Breath),
+        Make("Golden Grace", "Jeux", "Lueur doree qui vacille (Elden Ring).", "python", "game_theme.py --theme erdtree", ["#ffcc4d","#c9851a","#fff1b8","#5a3a0a"], Ui.Solar),
+        Make("Arena Red", "Jeux", "Rouge et orange d'arene, flash blanc (Apex Legends).", "python", "game_theme.py --theme apex", ["#da292a","#ff7a00","#f5f5f5","#2b0707"], Ui.Breath),
+        Make("Payload", "Jeux", "Orange, blanc et bleu (Overwatch 2).", "python", "game_theme.py --theme payload", ["#f99e1a","#ffffff","#218ffe","#43484c"], Ui.SlowOrbit),
+        Make("Strand", "Jeux", "Bleu brume et or chiral, tres calme (Death Stranding).", "python", "game_theme.py --theme strand", ["#9fb4c7","#d4af37","#1c2a39","#6b8fb3"], Ui.SlowOrbit),
         Make("Radar Sweep", "Jeux", "Balayage tactique vert cyan ralenti.", "python", "radar_sweep.py --speed 0.12", ["#32ffa0","#00beff","#001218","#0f766e"], Ui.Radar),
         Make("Afterburner", "Jeux", "Orange reacteur, bon pour course et action.", "python", "afterburner.py --speed 0.18", ["#ff4d00","#ffb000","#fff1b8","#3b1300"], Ui.Comet),
         Make("Frontier Dust", "Jeux", "Ambiance western poussiereuse pour RDR2.", "python", "frontier_dust.py --speed 0.24", ["#d97706","#92400e","#fde68a","#451a03"], Ui.Wave),
@@ -2398,6 +2420,15 @@ internal static class Ui
             var color = BlendRaw(colors[index], colors[(index + 1) % colors.Length], position - index);
             return Scale(color, swell * intensity);
         }).ToArray();
+    }
+
+    public static Color[] Split(Color[] colors, double t, double intensity)
+    {
+        // Mirrors game_theme.py "split": team colors left vs right, breathing in turn.
+        var wave = (Math.Sin(t * 1.6) + 1.0) / 2.0;
+        var left = Scale(colors[0], (0.45 + 0.55 * wave) * intensity);
+        var right = Scale(colors[1 % colors.Length], (1.0 - 0.55 * wave) * intensity);
+        return [left, left, right, right];
     }
 
     public static Color[] Radar(Color[] colors, double t, double intensity)
