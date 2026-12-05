@@ -7,4 +7,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\shared\AsusHid.cs" Link="AsusHid.cs" />
+  </ItemGroup>
 </Project>

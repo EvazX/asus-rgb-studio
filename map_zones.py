@@ -1,6 +1,6 @@
 import time
 
-from ambient_bar import AuraBarController, HidApi
+from ambient_bar import AuraBarController, HID_PATH, HidApi
 
 
 def main() -> int:
@@ -19,7 +19,7 @@ def main() -> int:
     ]
 
     hid_api = HidApi()
-    with AuraBarController(hid_api, hid_api_path()) as controller:
+    with AuraBarController(hid_api, HID_PATH) as controller:
         for label, colors in steps:
             print("Applying", label, colors)
             controller.apply_colors(colors)
@@ -27,9 +27,6 @@ def main() -> int:
 
     return 0
 
-
-def hid_api_path() -> bytes:
-    return rb"\\?\HID#VID_0B05&PID_1866&Col05#7&289d55ad&0&0004#{4d1e55b2-f16f-11cf-88cb-001111000030}"
 
 
 if __name__ == "__main__":

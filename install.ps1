@@ -102,9 +102,24 @@ Write-Host "Shortcut created:" -ForegroundColor Green
 Write-Host "  $startMenuShortcut"
 Write-Host ""
 
-if (-not (Test-Path "C:\Program Files\OpenRGB\hidapi.dll")) {
-    Write-Host "Important: hidapi.dll was not found at C:\Program Files\OpenRGB\hidapi.dll." -ForegroundColor Yellow
-    Write-Host "Install OpenRGB or place hidapi.dll there before using hardware effects."
+$openRgbHid = Join-Path $env:ProgramFiles "OpenRGB\hidapi.dll"
+if (-not (Test-Path $openRgbHid) -and -not (Test-Path (Join-Path $InstallDir "hidapi.dll"))) {
+    Write-Host "Important: hidapi.dll was not found ($openRgbHid or $InstallDir)." -ForegroundColor Yellow
+    Write-Host "Install OpenRGB or copy hidapi.dll into $InstallDir before using hardware effects."
+}
+
+# Most effects are Python scripts. The Microsoft Store "python" alias exits with 9009 when Python is not installed.
+$pythonOk = $false
+try {
+    & python -c "import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)" 2>$null
+    $pythonOk = ($LASTEXITCODE -eq 0)
+} catch {
+    $pythonOk = $false
+}
+if (-not $pythonOk) {
+    Write-Host "Important: Python 3.9+ was not found in PATH." -ForegroundColor Yellow
+    Write-Host "Most keyboard effects need it. Install it from https://www.python.org/downloads/ and tick 'Add python.exe to PATH'."
+    Write-Host "Or run: winget install -e --id Python.Python.3.12"
 }
 
 Write-Host ""

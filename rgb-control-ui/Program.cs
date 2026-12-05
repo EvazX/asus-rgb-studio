@@ -680,6 +680,13 @@ internal sealed class FxDeckForm : Form
             arguments = engineArguments;
         }
 
+        if (string.Equals(fileName, "python", StringComparison.OrdinalIgnoreCase) && !PythonAvailable.Value)
+        {
+            _currentProcess = null;
+            SetStatus(PythonMissingMessage);
+            return;
+        }
+
         var startInfo = new ProcessStartInfo
         {
             FileName = fileName,
@@ -999,6 +1006,12 @@ internal sealed class FxDeckForm : Form
 
     private void RestoreWhite()
     {
+        if (!PythonAvailable.Value)
+        {
+            SetStatus(PythonMissingMessage);
+            return;
+        }
+
         try
         {
             Process.Start(new ProcessStartInfo
@@ -1211,8 +1224,36 @@ internal sealed class FxDeckForm : Form
             }
         }
 
-        return @"D:\asus-ambient-led";
+        return AppContext.BaseDirectory;
     }
+
+    private const string PythonMissingMessage =
+        "Python 3 introuvable : installe-le depuis python.org (cocher \"Add python.exe to PATH\"), puis relance l'app.";
+
+    private static readonly Lazy<bool> PythonAvailable = new(() =>
+    {
+        try
+        {
+            using var probe = Process.Start(new ProcessStartInfo
+            {
+                FileName = "python",
+                Arguments = "-c \"import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)\"",
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            if (probe is null || !probe.WaitForExit(5000))
+            {
+                return false;
+            }
+
+            // The Microsoft Store "python.exe" alias exists without a real install and exits with 9009.
+            return probe.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    });
 
     [DllImport("user32.dll")]
     private static extern bool ReleaseCapture();

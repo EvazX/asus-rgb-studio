@@ -4,7 +4,10 @@ import os
 from typing import Iterable
 
 Color = tuple[int, int, int]
-STATE_FILE = os.environ.get("RGB_STATE_FILE", r"D:\asus-ambient-led\rgb_intensity.txt")
+DEFAULT_STATE_FILE = os.path.join(
+    os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "AsusKeyboardFx", "rgb_intensity.txt"
+)
+STATE_FILE = os.environ.get("RGB_STATE_FILE", DEFAULT_STATE_FILE)
 ZONE_COUNT = 4
 
 

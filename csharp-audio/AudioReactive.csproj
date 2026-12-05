@@ -5,4 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\shared\AsusHid.cs" Link="AsusHid.cs" />
+  </ItemGroup>
 </Project>

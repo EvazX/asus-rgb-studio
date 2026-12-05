@@ -116,7 +116,7 @@ internal sealed record class Options
     public double IntensityBoost { get; init; } = 1.0;
     public string Style { get; init; } = "fire";
     public bool StopRequested { get; set; }
-    public string HidApiPath { get; init; } = @"C:\Program Files\OpenRGB\hidapi.dll";
+    public string HidApiPath { get; init; } = AsusHid.DefaultHidApiDll();
 
     public static Options Parse(string[] args)
     {
@@ -159,7 +159,6 @@ internal readonly record struct RgbColor(int R, int G, int B);
 
 internal static class AppConstants
 {
-    public const string HidPath = @"\\?\HID#VID_0B05&PID_1866&Col05#7&289d55ad&0&0004#{4d1e55b2-f16f-11cf-88cb-001111000030}";
     public const int ZoneCount = 4;
     public const int StaticMode = 0x00;
 }
@@ -173,7 +172,7 @@ internal sealed class HidController : IDisposable
     {
         _hidApi = new HidApi(hidApiPath);
         _hidApi.Init();
-        _handle = _hidApi.Open(AppConstants.HidPath);
+        _handle = _hidApi.Open(AsusHid.ResolveDevicePath(_hidApi.Module));
     }
 
     public void ApplyColors(RgbColor[] colors)
@@ -225,6 +224,8 @@ internal sealed class HidApi
         }
     }
 
+    public IntPtr Module => _hid.Module;
+
     public IntPtr Open(string path)
     {
         var handle = _hid.hid_open_path(path);
@@ -271,10 +272,12 @@ internal sealed class HidApi
         public readonly HidOpenPath hid_open_path;
         public readonly HidWrite hid_write;
         public readonly HidClose hid_close;
+        public readonly IntPtr Module;
 
         public NativeHid(string dllPath)
         {
             var module = NativeLibrary.Load(dllPath);
+            Module = module;
             hid_init = Marshal.GetDelegateForFunctionPointer<HidInit>(NativeLibrary.GetExport(module, "hid_init"));
             hid_open_path = Marshal.GetDelegateForFunctionPointer<HidOpenPath>(NativeLibrary.GetExport(module, "hid_open_path"));
             hid_write = Marshal.GetDelegateForFunctionPointer<HidWrite>(NativeLibrary.GetExport(module, "hid_write"));

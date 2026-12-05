@@ -70,7 +70,12 @@ Requirements:
 
 - Windows
 - An ASUS Aura-compatible laptop setup
-- `hidapi.dll` available through the local OpenRGB install path currently used by the project
+- Python 3.9+ in `PATH` (most keyboard effects are Python scripts)
+- `hidapi.dll`, looked up in this order: `ASUS_HIDAPI_DLL`, next to the app/scripts, the install folder, then `C:\Program Files\OpenRGB\hidapi.dll`
+
+The light-bar device is detected automatically (ASUS VID `0B05`, PID `1866`, collection `Col05`).
+If your model exposes it differently, the error message lists the ASUS HID devices found; set `ASUS_HID_PATH` to the right one.
+The shared intensity file defaults to `%LOCALAPPDATA%\AsusKeyboardFx\rgb_intensity.txt` (override with `RGB_STATE_FILE`).
 
 Packaged release:
 

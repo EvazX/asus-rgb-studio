@@ -1,15 +1,20 @@
 import argparse
 import ctypes
 import colorsys
+import os
 import signal
 import sys
 import time
-from ctypes import POINTER, Structure, byref, c_char_p, c_int, c_size_t, c_ubyte, c_void_p, c_wchar_p
+from ctypes import POINTER, Structure, byref, c_char_p, c_int, c_size_t, c_ubyte, c_ushort, c_void_p, c_wchar_p
 
 from effects_common import current_intensity
 
 
-HID_PATH = rb"\\?\HID#VID_0B05&PID_1866&Col05#7&289d55ad&0&0004#{4d1e55b2-f16f-11cf-88cb-001111000030}"
+# None = auto-detect at open time. Set ASUS_HID_PATH to force a specific device path.
+HID_PATH: bytes | None = os.environ.get("ASUS_HID_PATH", "").encode() or None
+ASUS_VENDOR_ID = 0x0B05
+AURA_PRODUCT_ID = 0x1866
+AURA_COLLECTION = b"col05"
 ZONE_COUNT = 4
 STATIC_MODE = 0x00
 SM_XVIRTUALSCREEN = 76
@@ -18,9 +23,45 @@ SM_CXVIRTUALSCREEN = 78
 SM_CYVIRTUALSCREEN = 79
 
 
+def find_hidapi_dll() -> str:
+    """Return the first hidapi.dll found: env override, next to the scripts, then OpenRGB."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        os.environ.get("ASUS_HIDAPI_DLL", ""),
+        os.path.join(here, "hidapi.dll"),
+        os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "OpenRGB", "hidapi.dll"),
+    ]
+    for candidate in candidates:
+        if candidate and os.path.isfile(candidate):
+            return candidate
+    raise RuntimeError(
+        "hidapi.dll not found. Install OpenRGB, copy hidapi.dll next to the scripts, "
+        "or set ASUS_HIDAPI_DLL to its full path."
+    )
+
+
+class HidDeviceInfo(Structure):
+    pass
+
+
+HidDeviceInfo._fields_ = [
+    ("path", c_char_p),
+    ("vendor_id", c_ushort),
+    ("product_id", c_ushort),
+    ("serial_number", c_wchar_p),
+    ("release_number", c_ushort),
+    ("manufacturer_string", c_wchar_p),
+    ("product_string", c_wchar_p),
+    ("usage_page", c_ushort),
+    ("usage", c_ushort),
+    ("interface_number", c_int),
+    ("next", POINTER(HidDeviceInfo)),
+]
+
+
 class HidApi:
     def __init__(self) -> None:
-        self._hid = ctypes.WinDLL(r"C:\Program Files\OpenRGB\hidapi.dll")
+        self._hid = ctypes.WinDLL(find_hidapi_dll())
         self._hid.hid_init.restype = c_int
         self._hid.hid_open_path.argtypes = [c_char_p]
         self._hid.hid_open_path.restype = c_void_p
@@ -29,13 +70,45 @@ class HidApi:
         self._hid.hid_error.argtypes = [c_void_p]
         self._hid.hid_error.restype = c_wchar_p
         self._hid.hid_close.argtypes = [c_void_p]
+        self._hid.hid_enumerate.argtypes = [c_ushort, c_ushort]
+        self._hid.hid_enumerate.restype = POINTER(HidDeviceInfo)
+        self._hid.hid_free_enumeration.argtypes = [POINTER(HidDeviceInfo)]
+
+    def list_asus_paths(self) -> list[tuple[int, bytes]]:
+        head = self._hid.hid_enumerate(ASUS_VENDOR_ID, 0)
+        found: list[tuple[int, bytes]] = []
+        try:
+            node = head
+            while node:
+                info = node.contents
+                if info.path:
+                    found.append((info.product_id, info.path))
+                node = info.next
+        finally:
+            if head:
+                self._hid.hid_free_enumeration(head)
+        return found
+
+    def find_aura_path(self) -> bytes:
+        devices = self.list_asus_paths()
+        for product_id, path in devices:
+            if product_id == AURA_PRODUCT_ID and AURA_COLLECTION in path.lower():
+                return path
+        listing = "\n".join(f"  PID 0x{pid:04X}  {path.decode(errors='replace')}" for pid, path in devices) or "  (none)"
+        raise RuntimeError(
+            "ASUS Aura light-bar HID device not found (VID 0B05, PID 1866, Col05).\n"
+            f"ASUS HID devices seen:\n{listing}\n"
+            "Set ASUS_HID_PATH to the right path if your model differs."
+        )
 
     def init(self) -> None:
         result = self._hid.hid_init()
         if result != 0:
             raise RuntimeError(f"hid_init failed: {result}")
 
-    def open(self, path: bytes) -> c_void_p:
+    def open(self, path: bytes | None) -> c_void_p:
+        if path is None:
+            path = self.find_aura_path()
         handle = self._hid.hid_open_path(path)
         if not handle:
             raise RuntimeError("Unable to open ASUS HID device.")

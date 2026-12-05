@@ -158,7 +158,7 @@ internal sealed record class Options
     public bool Red { get; init; }
     public int BenchmarkFrames { get; init; }
     public bool StopRequested { get; set; }
-    public string HidApiPath { get; init; } = @"C:\Program Files\OpenRGB\hidapi.dll";
+    public string HidApiPath { get; init; } = AsusHid.DefaultHidApiDll();
     public TimeSpan ErrorBackoff { get; init; } = TimeSpan.FromMilliseconds(850);
     public TimeSpan ResumeSettlingDelay { get; init; } = TimeSpan.FromMilliseconds(1200);
     public TimeSpan ResumeReconnectWindow { get; init; } = TimeSpan.FromSeconds(12);
@@ -285,8 +285,6 @@ internal readonly record struct RgbColor(int R, int G, int B);
 
 internal static class AppConstants
 {
-    public const string HidPath = @"\\?\HID#VID_0B05&PID_1866&Col05#7&289d55ad&0&0004#{4d1e55b2-f16f-11cf-88cb-001111000030}";
-    public const string IntensityStateFile = @"D:\asus-ambient-led\rgb_intensity.txt";
     public const int ZoneCount = 4;
     public const int StaticMode = 0x00;
     public const int SmXVirtualScreen = 76;
@@ -304,7 +302,7 @@ internal static class RuntimeState
     {
         try
         {
-            var stateFile = Environment.GetEnvironmentVariable("RGB_STATE_FILE") ?? AppConstants.IntensityStateFile;
+            var stateFile = Environment.GetEnvironmentVariable("RGB_STATE_FILE") ?? AsusHid.DefaultStateFile;
             if (File.Exists(stateFile))
             {
                 var text = File.ReadAllText(stateFile).Trim();
@@ -762,7 +760,7 @@ internal sealed class HidController : IDisposable
     public void OpenDevice()
     {
         CloseDevice();
-        _device = _hidOpenPath(AppConstants.HidPath);
+        _device = _hidOpenPath(AsusHid.ResolveDevicePath(_libraryHandle));
         if (_device == IntPtr.Zero)
         {
             throw new InvalidOperationException("Unable to open ASUS HID device.");
