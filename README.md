@@ -34,16 +34,12 @@ $u='https://raw.githubusercontent.com/EvazX/asus-rgb-studio/master/install.ps1';
 
 ## Current highlights
 
-- `Ambilight Reactif`
-- `Mirror`
-- `Audio Pulse`
-- `K2000`
-- `Police`
-- `Cyberpunk`
-- `Aurora Drift`
-- `Prism Flow`
-- `Deep Ocean`
-- `Stack Fall`
+- New glass interface: now-playing card with keyboard preview, animated effect grid, favorites (★)
+- Live: `Daily Mirror`, `Mirror`, `Cinema Glow`, `Audio Pulse`
+- Classics and moods: `K2000`, `Police`, `Prism Flow`, `Stack Fall`, `Neon Comet`, `Matrix Rain`, `Lava Wave`, `Aurora Drift`, `Deep Ocean`, `Storm Mode`
+- Game themes that start with their game: Cyberpunk 2077, GTA (Vice Beach, Wanted dual mode), Forza / Overwatch, Minecraft, Valorant / Apex, League of Legends, CS2 / Rocket League, Elden Ring, Call of Duty, Red Dead Redemption, Watch Dogs
+- GTA Wanted: Ambilight with police flashes when wanted stars show (screen reading only)
+- Other RGB hardware through OpenRGB and WLED
 
 ## Designed for
 
@@ -115,7 +111,7 @@ powershell -ExecutionPolicy Bypass -File .\build_release.ps1
 Publish the ZIP to GitHub Releases:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\publish_release_asset.ps1 -Version v0.1.3
+powershell -ExecutionPolicy Bypass -File .\publish_release_asset.ps1 -Version v0.1.4
 ```
 
 Clean local build clutter:
