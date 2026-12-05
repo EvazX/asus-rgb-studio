@@ -1,10 +1,38 @@
-# ASUS Keyboard FX + Ambilight
+<div align="center">
 
-Custom keyboard effects and Ambilight-style lighting for ASUS laptops, built around a lightweight Windows app and a set of effect engines for the `ASUS G513QY` family and similar Aura-compatible setups.
+# ASUS RGB Studio
 
-This project exists because the default ASUS / Armoury Crate experience can feel limiting for advanced effects. The goal here is simple: keep hardware control practical, add better-looking keyboard effects, and bring real Ambilight / mirror-style modes into a cleaner daily-use interface.
+**Keyboard FX · Ambilight · Game themes · OpenRGB / WLED**
 
-## Install in one command
+Custom keyboard effects and Ambilight lighting for ASUS Aura laptops, and for any RGB setup through OpenRGB or WLED.
+
+**English** · [Français](./README.fr.md)
+
+[![Latest release](https://img.shields.io/github/v/release/EvazX/asus-rgb-studio?label=release&color=7c3aed)](https://github.com/EvazX/asus-rgb-studio/releases/latest)
+![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4)
+![.NET 8](https://img.shields.io/badge/.NET-8-512bd4)
+![Python](https://img.shields.io/badge/Python-3.9%2B-3776ab)
+
+![ASUS RGB Studio interface](./docs/interface.png)
+
+</div>
+
+## Why
+
+Armoury Crate ships a handful of static presets. ASUS RGB Studio adds effects you actually notice: a real Ambilight that mirrors your screen on the light bar, audio-reactive lighting, handcrafted moods, and game themes that start by themselves when you launch the game.
+
+## Features
+
+| | |
+|---|---|
+| **Live** | `Daily Mirror`, `Mirror`, `Cinema Glow` (screen colors on the light bar) and `Audio Pulse` (follows what you hear). Native C# engines, auto-reconnect after sleep. |
+| **Classics & moods** | `K2000`, `Police`, `Prism Flow`, `Stack Fall`, `Neon Comet`, `Matrix Rain`, `Lava Wave`, `Aurora Drift`, `Deep Ocean`, `Storm Mode`. |
+| **Game themes** | Cyberpunk 2077, GTA (Vice Beach, Wanted), Forza / Overwatch, Minecraft, Valorant / Apex, League of Legends, CS2 / Rocket League, Elden Ring, Call of Duty, Red Dead Redemption, Watch Dogs. Each one switches on when its game starts. |
+| **GTA Wanted (dual mode)** | Ambilight as the base, police red/blue flashes on top as soon as wanted stars appear, faster with each star. |
+| **Any RGB hardware** | OpenRGB (motherboards, RAM, GPUs, keyboards, mice) and WLED (Wi-Fi LED strips). |
+| **Control app** | Glass flyout with live keyboard preview, favorites (★), global intensity, test pattern, start with Windows. |
+
+## Install
 
 Open PowerShell and run:
 
@@ -12,120 +40,25 @@ Open PowerShell and run:
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force; irm https://raw.githubusercontent.com/EvazX/asus-rgb-studio/master/install.ps1 | iex
 ```
 
-The installer downloads the latest GitHub Release, installs it in `%LOCALAPPDATA%\AsusKeyboardFx`, creates shortcuts, and launches the app.
+The installer downloads the latest release into `%LOCALAPPDATA%\AsusKeyboardFx`, creates shortcuts and launches the app.
 
-If your terminal blocks that command, run this fallback:
+If your terminal blocks it:
 
 ```powershell
 $u='https://raw.githubusercontent.com/EvazX/asus-rgb-studio/master/install.ps1'; $f="$env:TEMP\asus-keyboard-fx-install.ps1"; Invoke-WebRequest $u -OutFile $f; powershell -ExecutionPolicy Bypass -File $f
 ```
 
-![GitHub preview](./docs/github-preview.svg)
+### Requirements
 
-## What it does
-
-- Runs custom keyboard RGB effects and light bar effects
-- Includes a compact right-side Windows control panel
-- Provides live previews for each effect
-- Stores a global intensity value and applies it live
-- Watches the running effect process and restarts it if it dies
-- Prevents duplicate app instances from fighting over the LEDs
-- Includes Ambilight / mirror / audio-reactive modes plus handcrafted presets
-
-## Current highlights
-
-- New glass interface: now-playing card with keyboard preview, animated effect grid, favorites (★)
-- Live: `Daily Mirror`, `Mirror`, `Cinema Glow`, `Audio Pulse`
-- Classics and moods: `K2000`, `Police`, `Prism Flow`, `Stack Fall`, `Neon Comet`, `Matrix Rain`, `Lava Wave`, `Aurora Drift`, `Deep Ocean`, `Storm Mode`
-- Game themes that start with their game: Cyberpunk 2077, GTA (Vice Beach, Wanted dual mode), Forza / Overwatch, Minecraft, Valorant / Apex, League of Legends, CS2 / Rocket League, Elden Ring, Call of Duty, Red Dead Redemption, Watch Dogs
-- GTA Wanted: Ambilight with police flashes when wanted stars show (screen reading only)
-- Other RGB hardware through OpenRGB and WLED
-
-## Designed for
-
-- ASUS laptops with Aura-compatible keyboard / light bar behavior
-- people who want visible keyboard effects, not just static presets
-- users who want Ambilight-style lighting without relying only on Armoury Crate
-
-## Project structure
-
-- [`rgb-control-ui/`](./rgb-control-ui)  
-  Windows Forms app used as the main control surface
-- [`csharp-ambient/`](./csharp-ambient)  
-  C# ambient / mirror engine
-- [`csharp-audio/`](./csharp-audio)  
-  C# audio-reactive engine
-- `*.py` effect scripts  
-  Custom effect library and hardware experiments
-- [`test_patterns.html`](./test_patterns.html)  
-  Local pattern page for visual tuning and testing
-
-## Running the app
-
-Requirements:
-
-- Windows
-- An ASUS Aura-compatible laptop setup
+- Windows 10 or 11
 - Python 3.9+ in `PATH` (most keyboard effects are Python scripts)
-- `hidapi.dll`, looked up in this order: `ASUS_HIDAPI_DLL`, next to the app/scripts, the install folder, then `C:\Program Files\OpenRGB\hidapi.dll`
+- For the ASUS light bar: an Aura-compatible laptop (developed on the `G513QY` family) and `hidapi.dll`, looked up in this order: `ASUS_HIDAPI_DLL`, next to the app, the install folder, then `C:\Program Files\OpenRGB\hidapi.dll`
 
-The light-bar device is detected automatically (ASUS VID `0B05`, PID `1866`, collection `Col05`).
-If your model exposes it differently, the error message lists the ASUS HID devices found; set `ASUS_HID_PATH` to the right one.
-The shared intensity file defaults to `%LOCALAPPDATA%\AsusKeyboardFx\rgb_intensity.txt` (override with `RGB_STATE_FILE`).
-
-Packaged release:
-
-```powershell
-.\START_ASUS_KEYBOARD_FX.cmd
-```
-
-Local development run:
-
-```powershell
-cd D:\_Projets_Codex\02_Archives_Techniques\asus-ambient-led\rgb-control-ui
-dotnet run -c Release
-```
-
-Daily Ambilight / mirror profile:
-
-```powershell
-cd D:\asus-ambient-led
-.\START_DAILY_AMBILIGHT.cmd
-```
-
-The daily profile is also the default for the native engine:
-
-```powershell
-dotnet .\csharp-ambient\bin\Release\net8.0-windows\AmbientBar.dll
-```
-
-It runs full-screen mirror sampling at a conservative update rate, with smoothing and automatic HID reconnect after Windows sleep/resume. Optional profiles are available with `--profile gaming` and `--profile cinema`.
-
-Build:
-
-```powershell
-cd D:\_Projets_Codex\02_Archives_Techniques\asus-ambient-led
-powershell -ExecutionPolicy Bypass -File .\build_release.ps1
-```
-
-Publish the ZIP to GitHub Releases:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\publish_release_asset.ps1 -Version v0.1.4
-```
-
-Clean local build clutter:
-
-```powershell
-cd D:\asus-ambient-led
-powershell -ExecutionPolicy Bypass -File .\clean_project.ps1
-```
-
-By default this only shows what would be removed. Add `-Apply` to delete rebuildable artifacts such as `bin/`, `obj/`, `__pycache__/`, and local runtime state files. Add `-IncludeReleases` only if you also want to remove `dist/` and `release/`.
+The light bar is detected automatically (VID `0B05`, PID `1866`, collection `Col05`). If your model differs, the error message lists the ASUS HID devices found: set `ASUS_HID_PATH` to the right one.
 
 ## Other RGB hardware (OpenRGB, WLED)
 
-Every effect can also drive other lights. Create `%LOCALAPPDATA%\AsusKeyboardFx\outputs.json`:
+Every effect, including the C# Ambilight and audio engines, can drive other lights. Create `%LOCALAPPDATA%\AsusKeyboardFx\outputs.json`:
 
 ```json
 {
@@ -135,52 +68,57 @@ Every effect can also drive other lights. Create `%LOCALAPPDATA%\AsusKeyboardFx\
 }
 ```
 
-- **OpenRGB**: motherboards, RAM, GPUs, keyboards and mice from most brands. Start OpenRGB, then *SDK Server > Start server*. `devices` empty = all devices.
-- **WLED**: LED strips driven by an ESP32/ESP8266 over Wi-Fi. Give the IP and LED count.
-- Set `"asus": false` on a PC without the ASUS light bar.
+- **OpenRGB**: start OpenRGB, then *SDK Server > Start server*. Empty `devices` = all devices.
+- **WLED**: LED strips driven by an ESP32/ESP8266 over Wi-Fi. Give the IP and the LED count.
+- `"asus": false` on a PC without the ASUS light bar.
 
-All effects, including the C# Ambilight and audio engines, use this file. The 4 effect zones are stretched as a gradient over every LED.
+The 4 effect zones are stretched as a gradient over every LED.
 
 ## Game HUD mode (Wanted Level)
 
-`game_hud.py` reads a small part of the screen where a game draws a HUD element and drives the lights from it. The **Wanted Level** effect is a dual mode for GTA: Ambilight (screen colors) as the base, and police red/blue flashes on top as soon as wanted stars appear, faster with each star. `--base vice` uses the Vice Beach colors instead of Ambilight.
+`game_hud.py` watches the small screen area where a game draws a HUD element (wanted stars, health bar) and drives the lights from it.
 
-- It only copies pixels already shown on screen, like a screenshot. It does not read game memory, inject anything, hook DirectX or send input: it gives no gameplay advantage.
-- Run the game in windowed or borderless mode: exclusive fullscreen usually captures black.
-- Calibrate once in game: `python game_hud.py --profile gta5 --calibrate` saves the captured area to `%LOCALAPPDATA%\AsusKeyboardFx\hud_gta5.bmp` and prints the detected stars. Adjust the region in `%LOCALAPPDATA%\AsusKeyboardFx\hud_profiles.json` if needed (same keys as `PROFILES` in `game_hud.py`). Other games: add a profile of kind `slots` (icons) or `bar` (health/fuel bar).
+- **Not a cheat**: it only copies pixels already on screen, like a screenshot. No memory reading, no injection, no DirectX hook, no input.
+- Play in windowed or borderless mode: exclusive fullscreen usually captures black.
+- Calibrate once in game: `python game_hud.py --profile gta5 --calibrate` saves the captured area to `%LOCALAPPDATA%\AsusKeyboardFx\hud_gta5.bmp` and prints the stars found. Adjust the region in `%LOCALAPPDATA%\AsusKeyboardFx\hud_profiles.json` if needed.
+- Other games: add a profile of kind `slots` (icons) or `bar` (gauge). `--base vice` uses the Vice Beach colors instead of Ambilight.
+
+## For developers
+
+```text
+rgb-control-ui/   WinForms control app (effect catalog, game detection)
+csharp-ambient/   Ambilight / mirror engine (C#)
+csharp-audio/     audio-reactive engine (C#)
+shared/           OpenRGB + WLED outputs for the C# engines
+*.py              effect scripts, game themes, HUD reader
+```
+
+From the repository folder:
+
+```powershell
+dotnet run -c Release --project .\rgb-control-ui
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build_release.ps1
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\publish_release_asset.ps1 -Version v0.1.4
+```
+
+`clean_project.ps1` lists rebuildable clutter (`bin/`, `obj/`, `__pycache__/`); add `-Apply` to delete it, `-IncludeReleases` to also remove `dist/` and `release/`.
 
 ## Status
 
-This project is an enthusiast tool, not an official ASUS utility.
-
-It works best when:
-
-- ASUS lighting services are healthy
-- only one RGB controller is driving the device at a time
-- the laptop model behaves similarly to the hardware tested during development
-
-## Important note
-
-This project interacts with proprietary ASUS lighting behavior. Some models may react differently. If the official ASUS lighting stack is already unstable, repair that first before using custom effects.
+An enthusiast tool, not an official ASUS utility. It works best when the ASUS lighting services are healthy and only one program drives the LEDs at a time. Some models may react differently: if the official lighting stack is already broken, repair it first (`repair_asus_rgb.ps1`).
 
 ## Roadmap
 
-- More polished Fluent-style UI
-- Better effect categorization and favorites
+- Corsair keyboards and controllers
 - More native C# effect ports
-- Cinema mode
-- FPS mode
-- Better hardware mapping for keyboards with richer internal interpolation
+- More game HUD profiles
 
-## Interface preview
+## Support
 
-The repository already includes a product preview in [`docs/github-preview.svg`](./docs/github-preview.svg).  
-A real interface screenshot and demo video can be added later in the same `docs/` folder.
-
-## Support the project
-
-If you like the project and want to support future improvements, see [`SUPPORT.md`](./SUPPORT.md).
-
-## French pitch
-
-A ready-to-share French presentation is available in [`PRESENTATION_FR.md`](./PRESENTATION_FR.md).
+If you like the project, see [`SUPPORT.md`](./SUPPORT.md).

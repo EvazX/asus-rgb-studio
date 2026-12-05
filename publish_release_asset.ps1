@@ -18,10 +18,12 @@ $notes = @"
 ASUS Keyboard FX + Ambilight $Version
 
 Highlights:
-- self-contained Windows package
-- tray/flyout control app
-- Ambilight, mirror, audio and handcrafted keyboard effects
-- duplicate-instance protection
+- new glass interface: now-playing card with keyboard preview, animated effect grid, favorites
+- game themes that start with their game (Cyberpunk 2077, GTA, Forza, Minecraft, Valorant, LoL, CS2, Elden Ring...)
+- GTA Wanted: Ambilight with police flashes when wanted stars show (reads screen pixels only, no game memory)
+- other RGB hardware through OpenRGB and WLED (outputs.json, see README)
+- fixes: HID device auto-detection, no hard-coded paths, Python check in the installer
+- self-contained Windows package, tray/flyout control app
 
 Install with one PowerShell command:
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force; irm https://raw.githubusercontent.com/EvazX/asus-rgb-studio/master/install.ps1 | iex

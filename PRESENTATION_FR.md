@@ -1,43 +1,49 @@
-# Presentation du projet
+# Présentation / Presentation
 
-## Version courte
+![ASUS RGB Studio](./docs/interface.png)
 
-**ASUS Keyboard FX + Ambilight** est un utilitaire Windows non officiel qui permet de reprendre le controle des effets clavier RGB et de l’eclairage type Ambilight sur certains laptops ASUS, avec des rendus plus jolis, plus reactifs et plus flexibles que ceux proposes par Armoury Crate / Aura.
+## Français
 
-Le logiciel propose une interface legere, des apercus live, un controle d'intensite global et plusieurs effets personnalises, du style `K2000`, `Cyberpunk`, `Mirror`, `Ambilight`, `Audio Pulse` ou encore des rendus plus cinema et atmospheriques.
+### Version courte
 
-## Version GitHub / post reseau
+**ASUS RGB Studio** est un utilitaire Windows non officiel qui reprend le contrôle du clavier RGB et du bandeau lumineux des portables ASUS : un vrai Ambilight, des effets qui réagissent au son, des ambiances travaillées et des thèmes de jeux qui s'activent tout seuls. Il pilote aussi tout le reste du setup via OpenRGB et WLED.
 
-J’ai developpe **ASUS Keyboard FX + Ambilight**, un petit outil Windows pour piloter le clavier RGB et les effets de bandeau d’un laptop ASUS avec des effets custom, une interface plus propre et une approche plus flexible que le logiciel officiel.
+### Version réseaux / GitHub
 
-Le projet inclut :
+J'ai développé **ASUS RGB Studio**, un outil Windows pour rendre le RGB d'un portable ASUS enfin vivant.
 
-- une app Windows legere
-- des apercus live des effets
-- un controle global de l’intensite
-- un systeme de relance automatique si un effet se coupe
-- plusieurs effets perso : `Mirror`, `Ambilight`, `K2000`, `Cyberpunk`, `Aurora Drift`, `Prism Flow`, `Audio Pulse`, etc.
+- **Ambilight** : le bandeau reprend les couleurs de l'écran, en continu.
+- **Audio Pulse** : la lumière suit la musique.
+- **Thèmes de jeux** : Cyberpunk 2077, GTA, Forza, Minecraft, Valorant, LoL, CS2, Elden Ring… chacun démarre avec son jeu.
+- **GTA Wanted** : Ambilight en fond et flashs de police dès que les étoiles apparaissent. Lecture de l'écran uniquement, aucune triche.
+- **Tout le setup** : cartes mères, RAM, GPU, périphériques via OpenRGB, rubans LED via WLED.
+- **Une appli légère** : aperçu du clavier en direct, favoris, intensité globale.
 
-L’objectif est simple : rendre le RGB laptop plus beau, plus vivant et plus agreable a utiliser au quotidien.
+Installation en une commande : [github.com/EvazX/asus-rgb-studio](https://github.com/EvazX/asus-rgb-studio)
 
-## Positionnement
+### En une phrase
 
-Ce n’est pas un clone d’Armoury Crate.
+**ASUS RGB Studio** : Ambilight, effets clavier et thèmes de jeux pour portables ASUS et tout éclairage RGB.
 
-L’idee est plutot :
+## English
 
-- garder le controle local
-- avoir une interface plus directe
-- proposer des effets custom plus stylises
-- rendre le tout partageable et evolutif
+### Short version
 
-## Ce que j’aimerais faire ensuite
+**ASUS RGB Studio** is an unofficial Windows utility that takes over the RGB keyboard and light bar of ASUS laptops: a real Ambilight, audio-reactive effects, handcrafted moods and game themes that start on their own. It also drives the rest of your setup through OpenRGB and WLED.
 
-- modes `Cinema` et `FPS`
-- davantage d’effets portes en C#
-- interface encore plus premium
-- meilleure detection / exploitation de la structure RGB interne du clavier ASUS
+### Social / GitHub post
 
-## Petit texte encore plus court
+I built **ASUS RGB Studio**, a Windows tool that finally makes ASUS laptop RGB feel alive.
 
-**ASUS Keyboard FX + Ambilight** est un utilitaire RGB custom pour laptops ASUS, avec de vrais effets clavier, un support Ambilight et une interface plus propre pour les utilisateurs qui veulent quelque chose de plus vivant et plus perso.
+- **Ambilight**: the light bar follows your screen colors, continuously.
+- **Audio Pulse**: lights follow the music.
+- **Game themes**: Cyberpunk 2077, GTA, Forza, Minecraft, Valorant, LoL, CS2, Elden Ring… each starts with its game.
+- **GTA Wanted**: Ambilight as the base, police flashes when wanted stars appear. Screen reading only, no cheating.
+- **Your whole setup**: motherboards, RAM, GPUs and peripherals through OpenRGB, LED strips through WLED.
+- **A light app**: live keyboard preview, favorites, global intensity.
+
+One-command install: [github.com/EvazX/asus-rgb-studio](https://github.com/EvazX/asus-rgb-studio)
+
+### One-liner
+
+**ASUS RGB Studio**: Ambilight, keyboard effects and game themes for ASUS laptops and any RGB lighting.
