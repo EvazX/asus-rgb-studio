@@ -2026,7 +2026,7 @@ internal static class GameProfileCatalog
     public static List<GameProfile> Build() =>
     [
         new("Cyberpunk 2077", ["Cyberpunk2077"], "Cyberpunk"),
-        new("GTA V / GTA VI", ["GTA5", "GTA5_Enhanced", "GTA6"], "Vice Beach"),
+        new("GTA V / GTA VI", ["GTA5", "GTA5_Enhanced", "GTA6"], "Wanted Level"),
         new("Forza Horizon", ["ForzaHorizon4", "ForzaHorizon5"], "Radar Sweep"),
         new("Watch Dogs", ["WatchDogs", "WatchDogs2", "WatchDogsLegion"], "DedSec Glitch"),
         new("Red Dead Redemption 2", ["RDR2"], "Frontier Dust"),
@@ -2122,6 +2122,7 @@ internal static class EffectCatalog
         Make("Ember Rain", "Ambiance", "Braises qui tombent doucement sur fond sombre.", "python", "ember_rain.py --speed 0.12", ["#ff5a14","#ffb21e","#3b0d05","#7f1d1d"], Ui.Wave),
 
         Make("Vice Beach", "Jeux", "Coucher de soleil neon facon GTA VI : rose, orange, lagon, et un flash police de temps en temps.", "python", "vice_beach.py --speed 0.06 --wanted-every 18", ["#ff2e88","#ff7832","#ffc857","#19d3c5","#6e28a0"], Ui.Vice),
+        Make("Wanted Level", "Jeux", "Lit les etoiles de recherche de GTA a l'ecran et fait flasher le clavier facon police. Lecture d'ecran seulement, rien dans le jeu.", "python", "game_hud.py --profile gta5", ["#ff1428","#1446ff"], Ui.Police),
         Make("Radar Sweep", "Jeux", "Balayage tactique vert cyan ralenti.", "python", "radar_sweep.py --speed 0.12", ["#32ffa0","#00beff","#001218","#0f766e"], Ui.Radar),
         Make("Afterburner", "Jeux", "Orange reacteur, bon pour course et action.", "python", "afterburner.py --speed 0.18", ["#ff4d00","#ffb000","#fff1b8","#3b1300"], Ui.Comet),
         Make("Frontier Dust", "Jeux", "Ambiance western poussiereuse pour RDR2.", "python", "frontier_dust.py --speed 0.24", ["#d97706","#92400e","#fde68a","#451a03"], Ui.Wave),

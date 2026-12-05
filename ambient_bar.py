@@ -60,19 +60,32 @@ HidDeviceInfo._fields_ = [
 
 
 class HidApi:
+    """hidapi.dll wrapper, loaded on first use so non-ASUS setups (OpenRGB/WLED only) still start."""
+
     def __init__(self) -> None:
-        self._hid = ctypes.WinDLL(find_hidapi_dll())
-        self._hid.hid_init.restype = c_int
-        self._hid.hid_open_path.argtypes = [c_char_p]
-        self._hid.hid_open_path.restype = c_void_p
-        self._hid.hid_write.argtypes = [c_void_p, POINTER(c_ubyte), c_size_t]
-        self._hid.hid_write.restype = c_int
-        self._hid.hid_error.argtypes = [c_void_p]
-        self._hid.hid_error.restype = c_wchar_p
-        self._hid.hid_close.argtypes = [c_void_p]
-        self._hid.hid_enumerate.argtypes = [c_ushort, c_ushort]
-        self._hid.hid_enumerate.restype = POINTER(HidDeviceInfo)
-        self._hid.hid_free_enumeration.argtypes = [POINTER(HidDeviceInfo)]
+        self._dll = None
+
+    @property
+    def _hid(self):
+        if self._dll is None:
+            self._dll = self._load()
+        return self._dll
+
+    @staticmethod
+    def _load():
+        hid = ctypes.WinDLL(find_hidapi_dll())
+        hid.hid_init.restype = c_int
+        hid.hid_open_path.argtypes = [c_char_p]
+        hid.hid_open_path.restype = c_void_p
+        hid.hid_write.argtypes = [c_void_p, POINTER(c_ubyte), c_size_t]
+        hid.hid_write.restype = c_int
+        hid.hid_error.argtypes = [c_void_p]
+        hid.hid_error.restype = c_wchar_p
+        hid.hid_close.argtypes = [c_void_p]
+        hid.hid_enumerate.argtypes = [c_ushort, c_ushort]
+        hid.hid_enumerate.restype = POINTER(HidDeviceInfo)
+        hid.hid_free_enumeration.argtypes = [POINTER(HidDeviceInfo)]
+        return hid
 
     def list_asus_paths(self) -> list[tuple[int, bytes]]:
         head = self._hid.hid_enumerate(ASUS_VENDOR_ID, 0)
@@ -230,34 +243,59 @@ class ScreenSampler:
 
 
 class AuraBarController:
+    """Sends 4-zone frames to every enabled output: the ASUS light bar and, if configured,
+    OpenRGB devices and WLED strips (see rgb_outputs.py and outputs.json)."""
+
     def __init__(self, hid_api: HidApi, path: bytes) -> None:
         self._hid_api = hid_api
         self._path = path
         self._handle = None
+        self._extra = []
 
     def __enter__(self) -> "AuraBarController":
-        self._hid_api.init()
-        self._handle = self._hid_api.open(self._path)
+        from rgb_outputs import load_config, open_extra_outputs
+
+        config = load_config()
+        self._extra = open_extra_outputs(config)
+        if config.get("asus", True):
+            try:
+                self._hid_api.init()
+                self._handle = self._hid_api.open(self._path)
+            except RuntimeError as error:
+                if not self._extra:
+                    raise
+                print(f"ASUS light bar unavailable, using other outputs only: {error}", file=sys.stderr)
+        elif not self._extra:
+            raise RuntimeError("No RGB output enabled. Check outputs.json.")
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:
-        self._hid_api.close(self._handle)
+        if self._handle is not None:
+            self._hid_api.close(self._handle)
         self._handle = None
+        for output in self._extra:
+            output.close()
+        self._extra = []
 
     def apply_colors(self, colors: list[tuple[int, int, int]]) -> None:
-        if self._handle is None:
-            raise RuntimeError("HID device is not open.")
+        if self._handle is None and not self._extra:
+            raise RuntimeError("No RGB output is open.")
 
         intensity = current_intensity()
-        for index, (red, green, blue) in enumerate(colors, start=1):
-            scaled_red = max(0, min(255, int(red * intensity)))
-            scaled_green = max(0, min(255, int(green * intensity)))
-            scaled_blue = max(0, min(255, int(blue * intensity)))
-            packet = [0x5D, 0xB3, index, STATIC_MODE, scaled_red, scaled_green, scaled_blue, 0x00] + [0x00] * 9
-            self._hid_api.write(self._handle, packet)
+        scaled = [
+            (max(0, min(255, int(r * intensity))), max(0, min(255, int(g * intensity))), max(0, min(255, int(b * intensity))))
+            for r, g, b in colors
+        ]
 
-        self._hid_api.write(self._handle, [0x5D, 0xB5] + [0x00] * 15)
-        self._hid_api.write(self._handle, [0x5D, 0xB4] + [0x00] * 15)
+        if self._handle is not None:
+            for index, (red, green, blue) in enumerate(scaled, start=1):
+                packet = [0x5D, 0xB3, index, STATIC_MODE, red, green, blue, 0x00] + [0x00] * 9
+                self._hid_api.write(self._handle, packet)
+            self._hid_api.write(self._handle, [0x5D, 0xB5] + [0x00] * 15)
+            self._hid_api.write(self._handle, [0x5D, 0xB4] + [0x00] * 15)
+
+        for output in self._extra:
+            output.send(scaled)
 
     def solid_red(self) -> None:
         self.apply_colors([(255, 0, 0)] * ZONE_COUNT)

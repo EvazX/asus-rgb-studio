@@ -127,6 +127,32 @@ powershell -ExecutionPolicy Bypass -File .\clean_project.ps1
 
 By default this only shows what would be removed. Add `-Apply` to delete rebuildable artifacts such as `bin/`, `obj/`, `__pycache__/`, and local runtime state files. Add `-IncludeReleases` only if you also want to remove `dist/` and `release/`.
 
+## Other RGB hardware (OpenRGB, WLED)
+
+The Python effects can also drive other lights. Create `%LOCALAPPDATA%\AsusKeyboardFx\outputs.json`:
+
+```json
+{
+  "asus": true,
+  "openrgb": {"enabled": true, "host": "127.0.0.1", "port": 6742, "devices": []},
+  "wled": [{"host": "192.168.1.50", "leds": 60}]
+}
+```
+
+- **OpenRGB**: motherboards, RAM, GPUs, keyboards and mice from most brands. Start OpenRGB, then *SDK Server > Start server*. `devices` empty = all devices.
+- **WLED**: LED strips driven by an ESP32/ESP8266 over Wi-Fi. Give the IP and LED count.
+- Set `"asus": false` on a PC without the ASUS light bar.
+
+The 4 effect zones are stretched as a gradient over every LED. The C# engines (Daily Mirror, Mirror, Cinema Glow, Audio Pulse) still drive the ASUS light bar only.
+
+## Game HUD mode (Wanted Level)
+
+`game_hud.py` reads a small part of the screen where a game draws a HUD element and drives the lights from it. The **Wanted Level** effect reads the GTA wanted stars: police red/blue flashing that speeds up with each star, Vice Beach colors when you are not wanted.
+
+- It only copies pixels already shown on screen, like a screenshot. It does not read game memory, inject anything, hook DirectX or send input: it gives no gameplay advantage.
+- Run the game in windowed or borderless mode: exclusive fullscreen usually captures black.
+- Calibrate once in game: `python game_hud.py --profile gta5 --calibrate` saves the captured area to `%LOCALAPPDATA%\AsusKeyboardFx\hud_gta5.bmp` and prints the detected stars. Adjust the region in `%LOCALAPPDATA%\AsusKeyboardFx\hud_profiles.json` if needed (same keys as `PROFILES` in `game_hud.py`). Other games: add a profile of kind `slots` (icons) or `bar` (health/fuel bar).
+
 ## Status
 
 This project is an enthusiast tool, not an official ASUS utility.
