@@ -22,13 +22,14 @@ internal sealed class FxDeckForm : Form
     private static readonly string StateFile = Path.Combine(BaseDir, "rgb_intensity.txt");
     private static readonly string ProcessStateFile = Path.Combine(BaseDir, "rgb_effect_pids.txt");
     private static readonly string[] FavoriteEffects = ["Daily Mirror", "K2000", "Police"];
+    private const string FavoritesFilter = "★";
 
     private readonly List<EffectDef> _effects = EffectCatalog.Build();
     private readonly List<GameProfile> _gameProfiles = GameProfileCatalog.Build();
-    private readonly EffectListView _effectList;
+    private readonly EffectGridView _effectList;
+    private readonly NowPlayingCard _hero;
     private readonly NotifyIcon _trayIcon;
     private readonly GlassLabel _selectedDetail;
-    private readonly EffectPreview _selectedPreview;
     private readonly List<Control> _animated = [];
     private readonly System.Windows.Forms.Timer _animationTimer;
     private readonly Stopwatch _animationClock = Stopwatch.StartNew();
@@ -60,14 +61,14 @@ internal sealed class FxDeckForm : Form
     public FxDeckForm()
     {
         var workingArea = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1600, 900);
-        const int width = 380;
-        const int height = 610;
+        const int width = 400;
+        const int height = 640;
 
         Text = "ASUS Keyboard FX";
         StartPosition = FormStartPosition.Manual;
         Location = new Point(workingArea.Right - width - 12, workingArea.Bottom - height - 12);
         Size = new Size(width, height);
-        MinimumSize = new Size(360, 520);
+        MinimumSize = new Size(380, 560);
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
@@ -83,48 +84,68 @@ internal sealed class FxDeckForm : Form
         var root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(16, 12, 16, 12),
-            RowCount = 9,
+            Padding = new Padding(16, 10, 16, 10),
+            RowCount = 8,
             ColumnCount = 1,
             BackColor = Color.Transparent
         };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));  // header
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));  // favorites
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));  // categories
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));  // effect list
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));  // live preview
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));  // header
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 132)); // now playing
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));  // categories
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));  // effect grid
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));  // description
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));  // intensity card
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));  // actions
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));  // status
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));  // intensity
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));  // actions
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));  // status
         Controls.Add(root);
 
+        // Header: app name + discreet subtitle, draggable.
         var header = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = Color.Transparent };
         header.MouseDown += (_, e) => DragPanel(e);
-
         var title = new GlassLabel
         {
-            Text = "ASUS Keyboard FX",
-            Dock = DockStyle.Fill,
+            Text = "Keyboard FX",
+            Dock = DockStyle.Left,
+            Width = 150,
             Font = new Font("Segoe UI Variable Display", 15f, FontStyle.Bold),
             ForeColor = Theme.Text,
             Alignment = ContentAlignment.MiddleLeft
         };
         title.MouseDown += (_, e) => DragPanel(e);
-
+        var subtitle = new GlassLabel
+        {
+            Text = "ASUS AURA · STUDIO",
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI Semibold", 7.5f),
+            ForeColor = Theme.Muted,
+            Alignment = ContentAlignment.MiddleLeft,
+            Padding = new Padding(0, 5, 0, 0)
+        };
+        subtitle.MouseDown += (_, e) => DragPanel(e);
         var hideButton = MakeButton("✕", Theme.Muted, (_, _) => HidePanel());
         hideButton.Ghost = true;
         hideButton.Dock = DockStyle.Right;
         hideButton.Width = 32;
         hideButton.Font = new Font("Segoe UI", 10f);
-
+        header.Controls.Add(subtitle);
         header.Controls.Add(title);
         header.Controls.Add(hideButton);
         root.Controls.Add(header, 0, 0);
 
-        root.Controls.Add(BuildFavoritesPanel(), 0, 1);
+        // Now playing: what runs on the keyboard right now (or the selection, as a preview).
+        _hero = new NowPlayingCard
+        {
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 2, 0, 8),
+            Running = () => _currentEffect,
+            Selected = () => SelectedEffect,
+            Intensity = () => _intensityPercent / 100.0
+        };
+        _hero.PlayClicked += (_, _) => ToggleSelectedEffect();
+        _animated.Add(_hero);
+        root.Controls.Add(_hero, 0, 1);
 
-        _categorySelect = new ChipBar { Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 6) };
+        _categorySelect = new ChipBar { Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 8) };
         _categorySelect.SelectedIndexChanged += (_, _) =>
         {
             _activeFilter = _categorySelect.SelectedItem ?? "Tous";
@@ -133,38 +154,37 @@ internal sealed class FxDeckForm : Form
         };
         root.Controls.Add(_categorySelect, 0, 2);
 
-        _effectList = new EffectListView
+        _effectList = new EffectGridView
         {
             Dock = DockStyle.Fill,
             Margin = Padding.Empty,
-            IsActive = effect => _currentEffect?.Name == effect.Name
+            IsActive = effect => _currentEffect?.Name == effect.Name,
+            IsFavorite = effect => FavoriteEffects.Contains(effect.Name)
         };
         _effectList.SelectedIndexChanged += (_, _) => UpdateSelectedDetail();
         _effectList.ItemActivated += (_, _) => ApplySelectedEffect();
         _effectList.KeyDown += EffectListKeyDown;
+        _animated.Add(_effectList);
         root.Controls.Add(_effectList, 0, 3);
 
         _selectedDetail = new GlassLabel
         {
             Dock = DockStyle.Fill,
-            Font = new Font("Segoe UI", 9f),
+            Font = new Font("Segoe UI", 8.75f),
             ForeColor = Theme.Muted,
             WordWrap = true,
             Text = "Fleches : naviguer · Entree : lancer · T : tester · Echap : masquer",
             Alignment = ContentAlignment.MiddleLeft,
-            Padding = new Padding(4, 2, 4, 0)
+            Padding = new Padding(4, 4, 4, 0)
         };
-        _selectedPreview = new EffectPreview { Dock = DockStyle.Fill, Margin = new Padding(0, 8, 0, 0), Intensity = _intensityPercent / 100.0 };
-        _animated.Add(_selectedPreview);
-        root.Controls.Add(_selectedPreview, 0, 4);
-        root.Controls.Add(_selectedDetail, 0, 5);
+        root.Controls.Add(_selectedDetail, 0, 4);
 
+        // Intensity: icon, slider, value on one line inside a glass card.
         _intensityTrack = new IntensitySlider
         {
-            Dock = DockStyle.Top,
+            Dock = DockStyle.Fill,
             Minimum = 0,
             Maximum = 100,
-            Height = 30,
             Value = _intensityPercent,
         };
         _intensityTrack.ValueChanged += (_, value) => SetIntensity(value);
@@ -172,42 +192,40 @@ internal sealed class FxDeckForm : Form
         {
             Text = $"{_intensityPercent}%",
             Dock = DockStyle.Right,
-            Width = 56,
-            Font = new Font("Segoe UI Semibold", 10.5f, FontStyle.Bold),
+            Width = 46,
+            Font = new Font("Segoe UI Semibold", 10f, FontStyle.Bold),
             ForeColor = Theme.Text,
             Alignment = ContentAlignment.MiddleRight
         };
-        var intensityTitle = new GlassLabel
+        var intensityIcon = new GlassLabel
         {
-            Text = "Intensite",
-            Dock = DockStyle.Fill,
-            Font = new Font("Segoe UI Semibold", 9.5f),
+            Text = "☀",
+            Dock = DockStyle.Left,
+            Width = 24,
+            Font = new Font("Segoe UI Symbol", 11f),
             ForeColor = Theme.Muted,
-            Alignment = ContentAlignment.MiddleLeft
+            Alignment = ContentAlignment.MiddleCenter
         };
-        var intensityLine = new Panel { Dock = DockStyle.Top, Height = 24, BackColor = Color.Transparent };
-        intensityLine.Controls.Add(intensityTitle);
-        intensityLine.Controls.Add(_intensityValue);
         var controls = BuildControlsPanel();
         controls.Controls.Add(_intensityTrack);
-        controls.Controls.Add(intensityLine);
-        root.Controls.Add(controls, 0, 6);
+        controls.Controls.Add(intensityIcon);
+        controls.Controls.Add(_intensityValue);
+        root.Controls.Add(controls, 0, 5);
 
         _startupButton = MakeButton("Demarrage auto", Theme.Grape, (_, _) => ToggleStartup());
-        root.Controls.Add(BuildFooter(_startupButton), 0, 7);
+        root.Controls.Add(BuildFooter(_startupButton), 0, 6);
 
         _statusLabel = new GlassLabel
         {
             Text = "Pret",
             Dock = DockStyle.Fill,
-            Font = new Font("Segoe UI", 8.5f),
+            Font = new Font("Segoe UI", 8.25f),
             ForeColor = Theme.Muted,
             Alignment = ContentAlignment.MiddleLeft,
             Padding = new Padding(4, 0, 0, 0)
         };
-        root.Controls.Add(_statusLabel, 0, 8);
+        root.Controls.Add(_statusLabel, 0, 7);
 
-        _animated.Add(_effectList);
         _animationTimer = new System.Windows.Forms.Timer { Interval = 50 };
         _animationTimer.Tick += (_, _) =>
         {
@@ -274,47 +292,9 @@ internal sealed class FxDeckForm : Form
         return new GlowPanel
         {
             Dock = DockStyle.Fill,
-            Margin = new Padding(0, 2, 0, 6),
-            Padding = new Padding(14, 8, 14, 6)
+            Margin = new Padding(0, 0, 0, 6),
+            Padding = new Padding(10, 4, 12, 4)
         };
-    }
-
-    private Panel BuildFavoritesPanel()
-    {
-        var panel = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = FavoriteEffects.Length,
-            RowCount = 1,
-            Margin = Padding.Empty,
-            Padding = new Padding(0, 4, 0, 4),
-            BackColor = Color.Transparent
-        };
-
-        foreach (var favorite in FavoriteEffects)
-        {
-            panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / FavoriteEffects.Length));
-            var effect = FindEffect(favorite);
-            if (effect is null)
-            {
-                continue;
-            }
-
-            var button = MakeButton(ShortEffectName(effect.Name), effect.Accent, (_, _) => ApplyEffect(effect));
-            button.Dock = DockStyle.Fill;
-            button.Margin = new Padding(0, 0, 8, 0);
-            button.ShowDot = true;
-            button.PreviewEffect = effect;
-            _animated.Add(button);
-            panel.Controls.Add(button);
-        }
-
-        if (panel.Controls.Count > 0)
-        {
-            panel.Controls[^1].Margin = Padding.Empty;
-        }
-
-        return panel;
     }
 
     private Panel BuildFooter(PillButton startupButton)
@@ -322,35 +302,29 @@ internal sealed class FxDeckForm : Form
         var footer = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 3,
+            ColumnCount = 2,
             RowCount = 1,
             Margin = Padding.Empty,
-            Padding = new Padding(0, 4, 0, 4),
+            Padding = new Padding(0, 2, 0, 4),
             BackColor = Color.Transparent
         };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58));
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
-        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 29));
-        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 29));
 
-        var patternsButton = MakeButton("Patterns", Theme.Cyan, (_, _) => OpenPatterns());
-        var stopButton = MakeButton("Stop", Theme.Rose, (_, _) => StopCurrentEffect());
-
+        var patternsButton = MakeButton("Mire de test", Theme.Cyan, (_, _) => OpenPatterns());
         startupButton.Dock = DockStyle.Fill;
         startupButton.Margin = new Padding(0, 0, 8, 0);
         patternsButton.Dock = DockStyle.Fill;
-        patternsButton.Margin = new Padding(0, 0, 8, 0);
-        stopButton.Dock = DockStyle.Fill;
-        stopButton.Margin = Padding.Empty;
+        patternsButton.Margin = Padding.Empty;
 
         footer.Controls.Add(startupButton, 0, 0);
         footer.Controls.Add(patternsButton, 1, 0);
-        footer.Controls.Add(stopButton, 2, 0);
         return footer;
     }
 
     private void BuildFilters()
     {
-        var filters = new[] { "Tous" }
+        var filters = new[] { FavoritesFilter, "Tous" }
             .Concat(_effects.Select(e => e.Group).Distinct())
             .ToArray();
 
@@ -422,9 +396,12 @@ internal sealed class FxDeckForm : Form
     {
         var previous = SelectedEffect?.Name ?? _currentEffect?.Name;
 
-        var selected = _activeFilter == "Tous"
-            ? _effects
-            : _effects.Where(effect => effect.Group == _activeFilter);
+        var selected = _activeFilter switch
+        {
+            "Tous" => _effects,
+            FavoritesFilter => _effects.Where(effect => FavoriteEffects.Contains(effect.Name)),
+            _ => _effects.Where(effect => effect.Group == _activeFilter)
+        };
 
         _effectList.SetItems(selected);
 
@@ -463,6 +440,19 @@ internal sealed class FxDeckForm : Form
         }
     }
 
+    private void ToggleSelectedEffect()
+    {
+        var selected = SelectedEffect;
+        if (_currentEffect is not null && (selected is null || selected.Name == _currentEffect.Name))
+        {
+            StopCurrentEffect();
+        }
+        else if (selected is not null)
+        {
+            ApplyEffect(selected);
+        }
+    }
+
     private void PreviewSelectedEffect()
     {
         if (SelectedEffect is { } effect)
@@ -473,7 +463,6 @@ internal sealed class FxDeckForm : Form
 
     private void UpdateSelectedDetail()
     {
-        _selectedPreview.Effect = SelectedEffect;
         if (SelectedEffect is not { } effect)
         {
             _selectedDetail.Text = "Aucun effet disponible.";
@@ -1031,10 +1020,6 @@ internal sealed class FxDeckForm : Form
     {
         _intensityPercent = Math.Clamp(percent, 0, 100);
         _intensityValue.Text = $"{_intensityPercent}%";
-        if (_selectedPreview is not null)
-        {
-            _selectedPreview.Intensity = _intensityPercent / 100.0;
-        }
         WriteIntensityState();
         SetStatus($"Intensite: {_intensityPercent}%");
     }
@@ -1195,7 +1180,7 @@ internal sealed class FxDeckForm : Form
     private void RefreshStartupButton()
     {
         var enabled = StartupManager.IsEnabled();
-        _startupButton.Text = enabled ? "Auto : oui" : "Auto : non";
+        _startupButton.Text = enabled ? "Demarrage auto : oui" : "Demarrage auto : non";
         _startupButton.Accent = enabled ? Theme.Mint : Theme.Grape;
         _startupButton.Invalidate();
     }
@@ -1411,10 +1396,158 @@ internal sealed class ChipBar : Control
     }
 }
 
-/// <summary>Scrollable, owner-drawn effect list (replaces the native ListBox).</summary>
-internal sealed class EffectListView : Control
+/// <summary>Hero card: the effect running on the keyboard (or the selected one, as a preview) with a play/stop button.</summary>
+internal sealed class NowPlayingCard : Control
 {
-    private const int RowHeight = 40;
+    private bool _hoverPlay;
+
+    public event EventHandler? PlayClicked;
+
+    public Func<EffectDef?> Running { get; set; } = () => null;
+    public Func<EffectDef?> Selected { get; set; } = () => null;
+    public Func<double> Intensity { get; set; } = () => 1.0;
+
+    public NowPlayingCard()
+    {
+        SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        BackColor = Color.Transparent;
+    }
+
+    private RectangleF PlayButton => new(Width - 58, 14, 44, 44);
+
+    /// <summary>True when the button would stop the running effect rather than start the selection.</summary>
+    private bool WillStop
+    {
+        get
+        {
+            var running = Running();
+            var selected = Selected();
+            return running is not null && (selected is null || selected.Name == running.Name);
+        }
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+
+        var running = Running();
+        var shown = running ?? Selected();
+        var zones = shown?.Frame(Ui.AnimationTime, 1.0) ?? [Theme.Muted, Theme.Muted, Theme.Muted, Theme.Muted];
+        var ambient = Ui.Average(zones);
+
+        var card = new RectangleF(0, 0, Width - 1, Height - 1);
+        using var cardPath = Ui.RoundRect(card, 18);
+        using (var fill = new SolidBrush(Theme.Glass))
+        {
+            g.FillPath(fill, cardPath);
+        }
+
+        // Ambient glow taking the effect's live color.
+        g.SetClip(cardPath);
+        using (var glowPath = new GraphicsPath())
+        {
+            glowPath.AddEllipse(Width * 0.35f, -Height * 0.9f, Width * 0.9f, Height * 1.9f);
+            using var glow = new PathGradientBrush(glowPath)
+            {
+                CenterColor = Color.FromArgb(running is null ? 45 : 85, ambient),
+                SurroundColors = [Color.FromArgb(0, ambient)]
+            };
+            g.FillPath(glow, glowPath);
+        }
+
+        g.ResetClip();
+        using (var border = new Pen(Color.FromArgb(running is null ? 28 : 60, running is null ? Color.White : ambient)))
+        {
+            g.DrawPath(border, cardPath);
+        }
+
+        // State label.
+        using var stateFont = new Font("Segoe UI Semibold", 7.5f);
+        using var left = Ui.Format(ContentAlignment.MiddleLeft);
+        var stateText = running is not null ? "●  EN COURS" : shown is not null ? "APERCU" : "AUCUN EFFET";
+        using (var stateBrush = new SolidBrush(running is not null ? Theme.Mint : Theme.Muted))
+        {
+            g.DrawString(stateText, stateFont, stateBrush, new RectangleF(16, 12, Width - 90, 16), left);
+        }
+
+        // Effect name + group.
+        using var nameFont = new Font("Segoe UI Variable Display", 16f, FontStyle.Bold);
+        using var groupFont = new Font("Segoe UI", 8.5f);
+        using (var nameBrush = new SolidBrush(Theme.Text))
+        using (var groupBrush = new SolidBrush(Theme.Muted))
+        {
+            g.DrawString(shown?.Name ?? "Choisis un effet", nameFont, nameBrush, new RectangleF(14, 28, Width - 90, 30), left);
+            g.DrawString(shown?.Group ?? "", groupFont, groupBrush, new RectangleF(16, 56, Width - 90, 16), left);
+        }
+
+        // Play / stop button.
+        var button = PlayButton;
+        var stop = WillStop;
+        var accent = stop ? Theme.Rose : Theme.Text;
+        using (var buttonFill = new SolidBrush(Color.FromArgb(_hoverPlay ? 70 : 40, accent)))
+        using (var buttonBorder = new Pen(Color.FromArgb(_hoverPlay ? 170 : 110, accent), 1.2f))
+        {
+            g.FillEllipse(buttonFill, button);
+            g.DrawEllipse(buttonBorder, button);
+        }
+
+        using (var glyph = new SolidBrush(Theme.Text))
+        {
+            var cx = button.X + button.Width / 2f;
+            var cy = button.Y + button.Height / 2f;
+            if (stop)
+            {
+                using var square = Ui.RoundRect(new RectangleF(cx - 7, cy - 7, 14, 14), 3);
+                g.FillPath(glyph, square);
+            }
+            else
+            {
+                g.FillPolygon(glyph, [new PointF(cx - 5, cy - 9), new PointF(cx + 10, cy), new PointF(cx - 5, cy + 9)]);
+            }
+        }
+
+        // Keyboard visualization: 4 lighting zones of keycaps, plus the light bar underneath.
+        var intensity = (float)Math.Clamp(0.25 + 0.75 * Intensity(), 0.25, 1.0);
+        var keyboard = new RectangleF(14, 78, Width - 28, 24);
+        Ui.DrawKeyboard(g, keyboard, zones, intensity);
+        Ui.DrawLightBar(g, new RectangleF(40, keyboard.Bottom + 7, Width - 80, 4), zones, 8f, intensity);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        var hover = PlayButton.Contains(e.Location);
+        if (hover != _hoverPlay)
+        {
+            _hoverPlay = hover;
+            Cursor = hover ? Cursors.Hand : Cursors.Default;
+            Invalidate();
+        }
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        _hoverPlay = false;
+        Invalidate();
+    }
+
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        base.OnMouseClick(e);
+        if (PlayButton.Contains(e.Location))
+        {
+            PlayClicked?.Invoke(this, EventArgs.Empty);
+        }
+    }
+}
+
+/// <summary>Scrollable two-column grid of animated effect tiles.</summary>
+internal sealed class EffectGridView : Control
+{
+    private const int Columns = 2;
+    private const int TileHeight = 70;
+    private const int Gap = 8;
     private readonly List<EffectDef> _items = [];
     private int _selected = -1;
     private int _hover = -1;
@@ -1424,6 +1557,7 @@ internal sealed class EffectListView : Control
     public event EventHandler? ItemActivated;
 
     public Func<EffectDef, bool> IsActive { get; set; } = _ => false;
+    public Func<EffectDef, bool> IsFavorite { get; set; } = _ => false;
     public IReadOnlyList<EffectDef> Items => _items;
     public EffectDef? SelectedItem => _selected >= 0 && _selected < _items.Count ? _items[_selected] : null;
 
@@ -1445,12 +1579,12 @@ internal sealed class EffectListView : Control
         }
     }
 
-    public EffectListView()
+    public EffectGridView()
     {
         SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
         BackColor = Color.Transparent;
         TabStop = true;
-        Font = new Font("Segoe UI Semibold", 10f);
+        Font = new Font("Segoe UI Semibold", 9.75f);
     }
 
     public void SetItems(IEnumerable<EffectDef> items)
@@ -1463,7 +1597,17 @@ internal sealed class EffectListView : Control
         Invalidate();
     }
 
-    private int MaxScroll => Math.Max(0, _items.Count * RowHeight - (Height - 8));
+    private float TileWidth => (Width - 8 - Gap * (Columns - 1)) / (float)Columns;
+    private int Rows => (_items.Count + Columns - 1) / Columns;
+    private int ContentHeight => Math.Max(0, Rows * (TileHeight + Gap) - Gap);
+    private int MaxScroll => Math.Max(0, ContentHeight - Height);
+
+    private RectangleF TileBounds(int index)
+    {
+        var row = index / Columns;
+        var col = index % Columns;
+        return new RectangleF(col * (TileWidth + Gap), row * (TileHeight + Gap) - _scroll, TileWidth, TileHeight);
+    }
 
     private void EnsureVisible(int index)
     {
@@ -1472,14 +1616,14 @@ internal sealed class EffectListView : Control
             return;
         }
 
-        var top = index * RowHeight;
+        var top = index / Columns * (TileHeight + Gap);
         if (top < _scroll)
         {
             _scroll = top;
         }
-        else if (top + RowHeight > _scroll + Height - 8)
+        else if (top + TileHeight > _scroll + Height)
         {
-            _scroll = top + RowHeight - (Height - 8);
+            _scroll = top + TileHeight - Height;
         }
 
         _scroll = Math.Clamp(_scroll, 0, MaxScroll);
@@ -1490,80 +1634,94 @@ internal sealed class EffectListView : Control
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-
-        using (var card = Ui.RoundRect(new RectangleF(0, 0, Width - 1, Height - 1), 14))
-        using (var cardFill = new SolidBrush(Theme.Glass))
-        using (var cardBorder = new Pen(Theme.GlassBorder))
-        {
-            g.FillPath(cardFill, card);
-            g.DrawPath(cardBorder, card);
-        }
-
-        var clip = new Rectangle(4, 4, Width - 8, Height - 8);
-        g.SetClip(clip);
         using var small = new Font("Segoe UI", 8f);
-        using var nameFormat = Ui.Format(ContentAlignment.MiddleLeft);
-        using var tagFormat = Ui.Format(ContentAlignment.MiddleRight);
+        using var left = Ui.Format(ContentAlignment.MiddleLeft);
 
-        var first = Math.Max(0, _scroll / RowHeight);
-        for (var i = first; i < _items.Count; i++)
+        for (var i = 0; i < _items.Count; i++)
         {
-            var y = clip.Top + i * RowHeight - _scroll;
-            if (y > clip.Bottom)
+            var tile = TileBounds(i);
+            if (tile.Bottom < 0)
+            {
+                continue;
+            }
+
+            if (tile.Top > Height)
             {
                 break;
             }
 
             var effect = _items[i];
-            var row = new RectangleF(clip.Left, y, clip.Width - 6, RowHeight - 2);
-            var selected = i == _selected;
             var active = IsActive(effect);
+            var selected = i == _selected;
+            var zones = effect.Frame(Ui.AnimationTime, 1.0);
+            var ambient = Ui.Average(zones);
 
-            if (selected || i == _hover)
+            using var path = Ui.RoundRect(new RectangleF(tile.X + 0.5f, tile.Y + 0.5f, tile.Width - 1, tile.Height - 1), 14);
+            var fillAlpha = selected ? 34 : i == _hover ? 26 : 16;
+            using (var fill = new SolidBrush(Color.FromArgb(fillAlpha, 255, 255, 255)))
             {
-                using var rowPath = Ui.RoundRect(row, 10);
-                using var rowFill = new SolidBrush(Color.FromArgb(selected ? (Focused ? 46 : 34) : 20, 255, 255, 255));
-                g.FillPath(rowFill, rowPath);
+                g.FillPath(fill, path);
             }
 
-            // Live mini light bar: the 4 zones of the effect, animated.
-            var cy = row.Top + row.Height / 2f;
-            Ui.DrawLightBar(g, new RectangleF(row.Left + 10, cy - 6, 40, 12), effect.Frame(Ui.AnimationTime, 1.0), 3f, active ? 1.0f : 0.7f);
-
-            var textRect = new RectangleF(row.Left + 60, row.Top, row.Width - 122, row.Height);
-            using (var text = new SolidBrush(active ? Theme.Text : Color.FromArgb(225, Theme.Text)))
+            if (active)
             {
-                g.DrawString(effect.Name, Font, text, textRect, nameFormat);
+                // The running effect glows with its own colors.
+                g.SetClip(path);
+                using var glowPath = new GraphicsPath();
+                glowPath.AddEllipse(tile.X - tile.Width * 0.2f, tile.Y - tile.Height, tile.Width * 1.4f, tile.Height * 1.6f);
+                using var glow = new PathGradientBrush(glowPath)
+                {
+                    CenterColor = Color.FromArgb(70, ambient),
+                    SurroundColors = [Color.FromArgb(0, ambient)]
+                };
+                g.FillPath(glow, glowPath);
+                g.ResetClip();
             }
 
-            var tagRect = new RectangleF(row.Right - 92, row.Top, 82, row.Height);
-            using var tag = new SolidBrush(active ? Theme.Mint : Theme.Muted);
-            g.DrawString(active ? "● actif" : effect.Group, small, tag, tagRect, tagFormat);
+            var borderColor = active ? Color.FromArgb(150, ambient)
+                : selected ? Color.FromArgb(Focused ? 120 : 70, 255, 255, 255)
+                : Color.FromArgb(22, 255, 255, 255);
+            using (var border = new Pen(borderColor, active || selected ? 1.4f : 1f))
+            {
+                g.DrawPath(border, path);
+            }
+
+            Ui.DrawLightBar(g, new RectangleF(tile.X + 12, tile.Y + 12, tile.Width - 24, 8), zones, 4f, active || selected || i == _hover ? 1f : 0.75f);
+
+            using (var name = new SolidBrush(Theme.Text))
+            {
+                g.DrawString(effect.Name, Font, name, new RectangleF(tile.X + 10, tile.Y + 26, tile.Width - 20, 22), left);
+            }
+
+            var meta = active ? "●  en cours" : IsFavorite(effect) ? $"★  {effect.Group}" : effect.Group;
+            using (var metaBrush = new SolidBrush(active ? Theme.Mint : Theme.Muted))
+            {
+                g.DrawString(meta, small, metaBrush, new RectangleF(tile.X + 11, tile.Y + 46, tile.Width - 20, 16), left);
+            }
         }
 
-        g.ResetClip();
-
-        // Thin scroll indicator.
         if (MaxScroll > 0)
         {
-            var trackHeight = clip.Height - 8f;
-            var thumbHeight = Math.Max(24f, trackHeight * clip.Height / (_items.Count * RowHeight));
-            var thumbTop = clip.Top + 4 + (trackHeight - thumbHeight) * _scroll / MaxScroll;
-            using var thumbPath = Ui.RoundRect(new RectangleF(Width - 8, thumbTop, 3, thumbHeight), 1.5f);
-            using var thumb = new SolidBrush(Color.FromArgb(90, 255, 255, 255));
+            var track = Height - 8f;
+            var thumbHeight = Math.Max(28f, track * Height / ContentHeight);
+            var thumbTop = 4 + (track - thumbHeight) * _scroll / MaxScroll;
+            using var thumbPath = Ui.RoundRect(new RectangleF(Width - 4, thumbTop, 3, thumbHeight), 1.5f);
+            using var thumb = new SolidBrush(Color.FromArgb(80, 255, 255, 255));
             g.FillPath(thumb, thumbPath);
         }
     }
 
     private int HitTest(Point point)
     {
-        if (point.X < 4 || point.X > Width - 10 || point.Y < 4 || point.Y > Height - 4)
+        for (var i = 0; i < _items.Count; i++)
         {
-            return -1;
+            if (TileBounds(i).Contains(point))
+            {
+                return i;
+            }
         }
 
-        var index = (point.Y - 4 + _scroll) / RowHeight;
-        return index < _items.Count ? index : -1;
+        return -1;
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -1606,7 +1764,7 @@ internal sealed class EffectListView : Control
     {
         if ((ModifierKeys & Keys.Control) != Keys.Control)
         {
-            _scroll = Math.Clamp(_scroll - Math.Sign(e.Delta) * RowHeight, 0, MaxScroll);
+            _scroll = Math.Clamp(_scroll - Math.Sign(e.Delta) * (TileHeight + Gap) / 2, 0, MaxScroll);
             _hover = HitTest(PointToClient(MousePosition));
             Invalidate();
         }
@@ -1615,19 +1773,30 @@ internal sealed class EffectListView : Control
     }
 
     protected override bool IsInputKey(Keys keyData) =>
-        keyData is Keys.Up or Keys.Down or Keys.PageUp or Keys.PageDown or Keys.Home or Keys.End || base.IsInputKey(keyData);
+        keyData is Keys.Up or Keys.Down or Keys.Left or Keys.Right or Keys.PageUp or Keys.PageDown or Keys.Home or Keys.End
+        || base.IsInputKey(keyData);
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        var page = Math.Max(1, (Height - 8) / RowHeight);
-        switch (e.KeyCode)
+        var current = Math.Max(0, _selected);
+        var page = Math.Max(1, Height / (TileHeight + Gap)) * Columns;
+        int? next = e.KeyCode switch
         {
-            case Keys.Up: SelectedIndex = Math.Max(0, _selected - 1); e.Handled = true; break;
-            case Keys.Down: SelectedIndex = _selected + 1; e.Handled = true; break;
-            case Keys.PageUp: SelectedIndex = Math.Max(0, _selected - page); e.Handled = true; break;
-            case Keys.PageDown: SelectedIndex = _selected + page; e.Handled = true; break;
-            case Keys.Home: SelectedIndex = 0; e.Handled = true; break;
-            case Keys.End: SelectedIndex = _items.Count - 1; e.Handled = true; break;
+            Keys.Left => current - 1,
+            Keys.Right => current + 1,
+            Keys.Up => current - Columns,
+            Keys.Down => current + Columns,
+            Keys.PageUp => current - page,
+            Keys.PageDown => current + page,
+            Keys.Home => 0,
+            Keys.End => _items.Count - 1,
+            _ => null
+        };
+
+        if (next is { } index)
+        {
+            SelectedIndex = Math.Clamp(index, 0, Math.Max(0, _items.Count - 1));
+            e.Handled = true;
         }
 
         base.OnKeyDown(e);
@@ -1643,49 +1812,6 @@ internal sealed class EffectListView : Control
     {
         base.OnLostFocus(e);
         Invalidate();
-    }
-}
-
-/// <summary>Large live preview of the selected effect, as it will look on the light bar.</summary>
-internal sealed class EffectPreview : Control
-{
-    private EffectDef? _effect;
-
-    public EffectDef? Effect
-    {
-        get => _effect;
-        set { _effect = value; Invalidate(); }
-    }
-
-    public double Intensity { get; set; } = 1.0;
-
-    public EffectPreview()
-    {
-        SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-        BackColor = Color.Transparent;
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        if (_effect is null)
-        {
-            return;
-        }
-
-        var g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-
-        using var nameFont = new Font("Segoe UI Semibold", 9f);
-        using var nameBrush = new SolidBrush(Theme.Text);
-        using var format = Ui.Format(ContentAlignment.MiddleLeft);
-        var nameWidth = Math.Min(130f, g.MeasureString(_effect.Name, nameFont).Width + 6);
-        g.DrawString(_effect.Name, nameFont, nameBrush, new RectangleF(4, 0, nameWidth, Height), format);
-
-        // Preview follows the live intensity, with a floor so it stays readable.
-        var strength = (float)Math.Clamp(0.25 + 0.75 * Intensity, 0.25, 1.0);
-        var bar = new RectangleF(nameWidth + 14, Height / 2f - 5, Width - nameWidth - 24, 10);
-        Ui.DrawLightBar(g, bar, _effect.Frame(Ui.AnimationTime, 1.0), 5f, strength);
     }
 }
 
@@ -2038,6 +2164,34 @@ internal static class Ui
         }
 
         return Color.FromArgb((int)(r / w), (int)(g / w), (int)(b / w));
+    }
+
+    /// <summary>Draw a stylized keyboard: rows of keycaps lit by the 4 lighting zones.</summary>
+    public static void DrawKeyboard(Graphics g, RectangleF rect, IReadOnlyList<Color> zones, float strength)
+    {
+        if (zones.Count == 0)
+        {
+            return;
+        }
+
+        const int rows = 3;
+        const int columns = 16;
+        const float gap = 2f;
+        var keyWidth = (rect.Width - gap * (columns - 1)) / columns;
+        var keyHeight = (rect.Height - gap * (rows - 1)) / rows;
+        using var off = new SolidBrush(Color.FromArgb(22, 255, 255, 255));
+        for (var row = 0; row < rows; row++)
+        {
+            for (var col = 0; col < columns; col++)
+            {
+                var zone = zones[Math.Min(zones.Count - 1, col * zones.Count / columns)];
+                var key = new RectangleF(rect.X + col * (keyWidth + gap), rect.Y + row * (keyHeight + gap), keyWidth, keyHeight);
+                using var keyPath = RoundRect(key, 2.2f);
+                using var lit = new SolidBrush(Color.FromArgb((int)(235 * strength), zone));
+                g.FillPath(off, keyPath);
+                g.FillPath(lit, keyPath);
+            }
+        }
     }
 
     /// <summary>Draw the 4 light-bar zones as rounded segments with a soft glow.</summary>
