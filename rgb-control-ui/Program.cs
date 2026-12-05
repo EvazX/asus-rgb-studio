@@ -2026,6 +2026,7 @@ internal static class GameProfileCatalog
     public static List<GameProfile> Build() =>
     [
         new("Cyberpunk 2077", ["Cyberpunk2077"], "Cyberpunk"),
+        new("GTA V / GTA VI", ["GTA5", "GTA5_Enhanced", "GTA6"], "Vice Beach"),
         new("Forza Horizon", ["ForzaHorizon4", "ForzaHorizon5"], "Radar Sweep"),
         new("Watch Dogs", ["WatchDogs", "WatchDogs2", "WatchDogsLegion"], "DedSec Glitch"),
         new("Red Dead Redemption 2", ["RDR2"], "Frontier Dust"),
@@ -2107,17 +2108,20 @@ internal static class EffectCatalog
         Make("Police", "Classiques", "Gyrophare rouge et bleu, reserve aux alertes/actions.", "python", "police.py --speed 0.22 --pause 0.11", ["#ef4444","#2563eb"], Ui.Police),
         Make("Prism Flow", "Classiques", "Arc-en-ciel fluide et moins nerveux.", "python", "prism_flow.py --speed 0.16", ["#ff4646","#ffb43c","#ffe65a","#46dc78"], Ui.Prism),
         Make("Stack Fall", "Classiques", "Empilement gauche-droite facon Tetris.", "python", "stack_fall.py --speed 0.28 --low-glow 0.10", ["#22c55e","#facc15","#fb7185","#38bdf8"], Ui.StackRows),
+        Make("Ice Scanner", "Classiques", "Scanner bleu glace, version froide du K2000.", "python", "ice_scanner.py --speed 0.16 --tail 0.30", ["#7dd3fc"], Ui.Scanner),
 
         Make("Cyberpunk", "Neon", "Cyan, magenta et violet, plus stable qu'avant.", "python", "cyberpunk.py --speed 0.16", ["#00eaff","#ff3bf4","#7c3aed","#ffffff"], Ui.Neon),
         Make("Neon Comet", "Neon", "Comete blanche avec trainee cyan magenta.", "python", "neon_comet.py --speed 0.13", ["#ffffff","#00eaff","#ff2cf0","#7c3aed"], Ui.Comet),
         Make("Matrix Rain", "Neon", "Pluie digitale laterale adaptee aux 4 zones.", "python", "matrix_rain.py --speed 0.12", ["#22ff6e","#beff5a","#003010","#001208"], Ui.Matrix),
+        Make("VHS Neon", "Neon", "Cyan et magenta facon cassette 80s, avec coupures.", "python", "vhs_neon.py --speed 0.20", ["#00eaff","#ff2cf0","#ffffff","#7c3aed"], Ui.Neon),
 
         Make("Lava Wave", "Ambiance", "Chaud, braise et vague orange plus lente.", "python", "lava_wave.py --speed 0.18", ["#ff461e","#ffaa1e","#fff5b4","#b91c1c"], Ui.Breath),
         Make("Aurora Drift", "Ambiance", "Cyan, vert et violet, doux pour usage long.", "python", "aurora_drift.py --speed 0.22", ["#46dcff","#50ffaa","#966eff","#e0fbff"], Ui.SlowOrbit),
         Make("Deep Ocean", "Ambiance", "Bleu profond avec reflets froids.", "python", "deep_ocean.py --speed 0.22", ["#1446b4","#28b4e6","#d2f0ff","#0f172a"], Ui.Wave),
         Make("Storm Mode", "Ambiance", "Orage bleu avec flashs plus espacés.", "python", "storm_mode.py --speed 0.22", ["#1d4ed8","#93c5fd","#f8fafc","#0f172a"], Ui.Storm),
-        Make("Sunset Drift", "Ambiance", "Ambiance coucher de soleil lente et chaude.", "python", "sunset_drift.py --speed 0.28", ["#fb7185","#f97316","#facc15","#451a03"], Ui.SlowOrbit),
+        Make("Ember Rain", "Ambiance", "Braises qui tombent doucement sur fond sombre.", "python", "ember_rain.py --speed 0.12", ["#ff5a14","#ffb21e","#3b0d05","#7f1d1d"], Ui.Wave),
 
+        Make("Vice Beach", "Jeux", "Coucher de soleil neon facon GTA VI : rose, orange, lagon, et un flash police de temps en temps.", "python", "vice_beach.py --speed 0.06 --wanted-every 18", ["#ff2e88","#ff7832","#ffc857","#19d3c5","#6e28a0"], Ui.Vice),
         Make("Radar Sweep", "Jeux", "Balayage tactique vert cyan ralenti.", "python", "radar_sweep.py --speed 0.12", ["#32ffa0","#00beff","#001218","#0f766e"], Ui.Radar),
         Make("Afterburner", "Jeux", "Orange reacteur, bon pour course et action.", "python", "afterburner.py --speed 0.18", ["#ff4d00","#ffb000","#fff1b8","#3b1300"], Ui.Comet),
         Make("Frontier Dust", "Jeux", "Ambiance western poussiereuse pour RDR2.", "python", "frontier_dust.py --speed 0.24", ["#d97706","#92400e","#fde68a","#451a03"], Ui.Wave),
@@ -2368,6 +2372,30 @@ internal static class Ui
         {
             var color = flare && i is 1 or 2 ? colors[3] : BlendRaw(colors[2], colors[0], (Math.Sin(t * 1.8 + i) + 1.0) / 2.0);
             return Scale(color, (flare ? 1.0 : 0.48 + i * 0.08) * intensity);
+        }).ToArray();
+    }
+
+    public static Color[] Vice(Color[] colors, double t, double intensity)
+    {
+        // Mirrors vice_beach.py: sunset drift, with a short red/blue "wanted" flash every 18 s.
+        var phase = t % 18.0;
+        if (phase < 1.6)
+        {
+            var redLeft = (int)(phase * 6) % 2 == 0;
+            var red = Color.FromArgb(255, 20, 40);
+            var blue = Color.FromArgb(20, 70, 255);
+            var off = Color.Black;
+            Color[] wanted = redLeft ? [red, red, off, off] : [off, off, blue, blue];
+            return wanted.Select(c => Scale(c, intensity)).ToArray();
+        }
+
+        var swell = 0.78 + 0.22 * Math.Sin(t * 0.9);
+        return Enumerable.Range(0, 4).Select(i =>
+        {
+            var position = (t * 0.18 + i * 0.55) % colors.Length;
+            var index = (int)position;
+            var color = BlendRaw(colors[index], colors[(index + 1) % colors.Length], position - index);
+            return Scale(color, swell * intensity);
         }).ToArray();
     }
 
