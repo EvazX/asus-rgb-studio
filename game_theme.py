@@ -8,6 +8,7 @@ Motions:
   split  - two team colors, left vs right, breathing in turn
   pulse  - base color breathing, short accent spike now and then
   ember  - warm flickering glow
+  glitch - neon gradient that shimmers, with short digital glitch bursts
 Add a theme: copy an entry of THEMES. Keep the same name in rgb-control-ui (EffectCatalog).
 """
 
@@ -32,18 +33,13 @@ def rgb(value: str) -> Color:
 
 THEMES: dict[str, dict] = {
     # name: palette, motion, speed factor, game it is meant for (informative)
-    "festival":   {"palette": ["#ff2d95", "#ff8a00", "#00d4ff", "#7c3aed"], "motion": "drift", "speed": 1.4, "game": "Forza Horizon"},
+    "cyberpunk":  {"palette": ["#fcee0a", "#02d7f2", "#ff003c", "#1a0a2e"], "motion": "glitch", "speed": 1.0, "game": "Cyberpunk 2077"},
+    "festival":   {"palette": ["#ff2d95", "#ff8a00", "#00d4ff", "#7c3aed"], "motion": "drift", "speed": 1.4, "game": "Forza Horizon, Overwatch 2"},
     "overworld":  {"palette": ["#5fbf3a", "#8b5a2b", "#7ec8ff", "#3a7d24"], "motion": "drift", "speed": 0.6, "game": "Minecraft"},
-    "storm-zone": {"palette": ["#8a2be2", "#2f6bff", "#ffd400", "#c026d3"], "motion": "pulse", "speed": 1.2, "game": "Fortnite"},
-    "spike":      {"palette": ["#ff4655", "#0f1923", "#ece8e1", "#ff4655"], "motion": "pulse", "speed": 1.0, "game": "Valorant"},
+    "red-strike": {"palette": ["#ff4655", "#0f1923", "#ece8e1", "#ff4655"], "motion": "pulse", "speed": 1.0, "game": "Valorant, Apex Legends"},
     "hextech":    {"palette": ["#c8aa6e", "#0ac8b9", "#005a82", "#f0e6d2"], "motion": "drift", "speed": 0.8, "game": "League of Legends"},
-    "t-vs-ct":    {"palette": ["#e0a526", "#5d79ae"], "motion": "split", "speed": 1.0, "game": "Counter-Strike 2"},
-    "kickoff":    {"palette": ["#ff8a00", "#1e7bff"], "motion": "split", "speed": 1.3, "game": "Rocket League"},
-    "warzone":    {"palette": ["#9acd32", "#3b4a2a", "#ffb000", "#1a1f14"], "motion": "pulse", "speed": 0.9, "game": "Call of Duty"},
+    "team-split": {"palette": ["#ff8a00", "#1e7bff"], "motion": "split", "speed": 1.0, "game": "Counter-Strike 2, Rocket League"},
     "erdtree":    {"palette": ["#ffcc4d", "#c9851a", "#fff1b8", "#5a3a0a"], "motion": "ember", "speed": 0.7, "game": "Elden Ring"},
-    "apex":       {"palette": ["#da292a", "#ff7a00", "#f5f5f5", "#2b0707"], "motion": "pulse", "speed": 1.3, "game": "Apex Legends"},
-    "payload":    {"palette": ["#f99e1a", "#ffffff", "#218ffe", "#43484c"], "motion": "drift", "speed": 1.0, "game": "Overwatch 2"},
-    "strand":     {"palette": ["#9fb4c7", "#d4af37", "#1c2a39", "#6b8fb3"], "motion": "drift", "speed": 0.5, "game": "Death Stranding"},
 }
 
 
@@ -89,6 +85,28 @@ def ember(palette: list[Color], t: float, rng: random.Random) -> list[Color]:
     return frame
 
 
+def glitch(palette: list[Color], t: float) -> list[Color]:
+    """Night City: yellow to cyan neon that shimmers; every ~3.5 s a 0.3 s burst of red/cyan slices."""
+    yellow, cyan, red, dark = palette[0], palette[1], palette[2], palette[3]
+    cycle = t % 3.5
+    if cycle < 0.3:
+        step = int(cycle * 20)  # changes every 50 ms during the burst
+        pattern = [(step * 7 + zone * 3) % 5 for zone in range(4)]
+        return [(red, cyan, dark, yellow, red)[k] for k in pattern]
+    # Distinct neon zones (never blended: yellow + cyan would give green). The pattern shifts every
+    # 2 s with a quick dip to black, and each zone buzzes slightly like a neon tube.
+    pattern = [yellow, yellow, cyan, yellow]
+    shift = int(t / 2.0)
+    edge = min(t % 2.0, 2.0 - t % 2.0)
+    fade = min(1.0, edge * 6)
+    frame = []
+    for zone in range(4):
+        color = pattern[(zone + shift) % 4]
+        buzz = 0.82 + 0.18 * (math.sin(t * 9.0 + zone * 2.1) + 1) / 2
+        frame.append(tuple(int(c * buzz * fade) for c in color))
+    return frame
+
+
 def make_frame(theme: dict, t: float, rng: random.Random) -> list[Color]:
     palette = [rgb(c) for c in theme["palette"]]
     t *= theme.get("speed", 1.0)
@@ -97,6 +115,8 @@ def make_frame(theme: dict, t: float, rng: random.Random) -> list[Color]:
         return split(palette, t)
     if motion == "pulse":
         return pulse(palette, t)
+    if motion == "glitch":
+        return glitch(palette, t)
     if motion == "ember":
         return ember(palette, t, rng)
     return drift(palette, t)

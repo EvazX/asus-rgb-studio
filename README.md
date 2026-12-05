@@ -147,7 +147,7 @@ All effects, including the C# Ambilight and audio engines, use this file. The 4 
 
 ## Game HUD mode (Wanted Level)
 
-`game_hud.py` reads a small part of the screen where a game draws a HUD element and drives the lights from it. The **Wanted Level** effect reads the GTA wanted stars: police red/blue flashing that speeds up with each star, Vice Beach colors when you are not wanted.
+`game_hud.py` reads a small part of the screen where a game draws a HUD element and drives the lights from it. The **Wanted Level** effect is a dual mode for GTA: Ambilight (screen colors) as the base, and police red/blue flashes on top as soon as wanted stars appear, faster with each star. `--base vice` uses the Vice Beach colors instead of Ambilight.
 
 - It only copies pixels already shown on screen, like a screenshot. It does not read game memory, inject anything, hook DirectX or send input: it gives no gameplay advantage.
 - Run the game in windowed or borderless mode: exclusive fullscreen usually captures black.

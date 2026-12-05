@@ -102,25 +102,34 @@ class RegionCapture:
                                        wintypes.HDC, ctypes.c_int, ctypes.c_int, wintypes.DWORD]
         self._gdi32.GetDIBits.argtypes = [wintypes.HDC, wintypes.HBITMAP, wintypes.UINT, wintypes.UINT,
                                           ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT]
+        self._gdi32.StretchBlt.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                           wintypes.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.DWORD]
+        self._gdi32.SetStretchBltMode.argtypes = [wintypes.HDC, ctypes.c_int]
         self._gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
         self._gdi32.DeleteDC.argtypes = [wintypes.HDC]
 
     def screen_size(self) -> tuple[int, int]:
         return self._user32.GetSystemMetrics(0), self._user32.GetSystemMetrics(1)
 
-    def grab(self, region: list[float]) -> Frame:
+    def grab(self, region: list[float], size: tuple[int, int] | None = None) -> Frame:
+        """Copy a screen region. With `size`, the region is averaged down to that many pixels (cheap)."""
         screen_w, screen_h = self.screen_size()
-        left = int(region[0] * screen_w)
-        top = int(region[1] * screen_h)
-        width = max(1, int(region[2] * screen_w) - left)
-        height = max(1, int(region[3] * screen_h) - top)
+        src_left = int(region[0] * screen_w)
+        src_top = int(region[1] * screen_h)
+        src_w = max(1, int(region[2] * screen_w) - src_left)
+        src_h = max(1, int(region[3] * screen_h) - src_top)
+        width, height = size or (src_w, src_h)
 
         screen_dc = self._user32.GetDC(None)
         memory_dc = self._gdi32.CreateCompatibleDC(screen_dc)
         bitmap = self._gdi32.CreateCompatibleBitmap(screen_dc, width, height)
         previous = self._gdi32.SelectObject(memory_dc, bitmap)
         try:
-            self._gdi32.BitBlt(memory_dc, 0, 0, width, height, screen_dc, left, top, 0x00CC0020)  # SRCCOPY
+            if size:
+                self._gdi32.SetStretchBltMode(memory_dc, 4)  # HALFTONE: averages the source pixels
+                self._gdi32.StretchBlt(memory_dc, 0, 0, width, height, screen_dc, src_left, src_top, src_w, src_h, 0x00CC0020)
+            else:
+                self._gdi32.BitBlt(memory_dc, 0, 0, width, height, screen_dc, src_left, src_top, 0x00CC0020)  # SRCCOPY
             stride = (width * 3 + 3) & ~3
             header = struct.pack("<IiiHHIIiiII", 40, width, -height, 1, 24, 0, 0, 0, 0, 0, 0)
             info = ctypes.create_string_buffer(header + b"\0" * 4)
@@ -256,7 +265,47 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--fps", type=float, default=10.0, help="Captures per second. Default: 10.")
     parser.add_argument("--calibrate", action="store_true", help="Save the captured region to a BMP and print what is detected.")
     parser.add_argument("--test-image", help="Run detection on a 24-bit BMP instead of the screen and exit.")
+    parser.add_argument("--base", choices=["profile", "ambilight", "vice", "dim"], default="profile",
+                        help="What to show under the HUD reaction. ambilight = dual mode: screen colors as base, "
+                             "flashes on top. Default: the profile's idle look.")
     return parser.parse_args()
+
+
+class AmbilightBase:
+    """Screen colors under the HUD reaction: bottom 40 % of the screen averaged to 16x4 pixels,
+    4 zones, saturated pixels weighted more (like the Ambilight engine)."""
+
+    def __init__(self, capture: "RegionCapture") -> None:
+        self._capture = capture
+        self._colors: list[Color] = [OFF] * 4
+
+    def frame(self, _now: float) -> list[Color]:
+        from ambient_bar import boost_color
+
+        try:
+            small = self._capture.grab([0.0, 0.6, 1.0, 1.0], (16, 4))
+        except OSError:
+            return self._colors
+        target = []
+        for zone in range(4):
+            total = [0.0, 0.0, 0.0]
+            weight_sum = 0.0
+            for x in range(zone * 4, zone * 4 + 4):
+                for y in range(4):
+                    pixel = small.pixel(x, y)
+                    weight = 1.0 + 3.0 * (max(pixel) - min(pixel)) / 255.0
+                    for i in range(3):
+                        total[i] += pixel[i] * weight
+                    weight_sum += weight
+            average = tuple(int(c / weight_sum) for c in total)
+            target.append(boost_color(average, 2.6, 0.85))
+        self._colors = [blend(old, new, 0.5) for old, new in zip(self._colors, target)]
+        return self._colors
+
+
+def overlay(flash: list[Color], base: list[Color], under: float = 0.3) -> list[Color]:
+    """Flash where it is lit, dimmed base elsewhere: the two effects stay visible together."""
+    return [f if f != OFF else tuple(int(c * under) for c in b) for f, b in zip(flash, base)]
 
 
 def describe(frame: Frame, profile: dict) -> str:
@@ -295,6 +344,12 @@ def main() -> int:
     signal.signal(signal.SIGINT, handle_stop)
     signal.signal(signal.SIGTERM, handle_stop)
 
+    base_kind = profile.get("idle", "dim") if args.base == "profile" else args.base
+    ambilight = AmbilightBase(capture) if base_kind == "ambilight" else None
+
+    def base_frame(now: float) -> list[Color]:
+        return ambilight.frame(now) if ambilight else idle_frame(base_kind, now)
+
     history: deque[tuple[float, float]] = deque()
     delay = 1.0 / max(1.0, args.fps)
     start = time.monotonic()
@@ -314,9 +369,9 @@ def main() -> int:
             if profile["kind"] == "slots":
                 # Wanted stars blink when the police lose sight: keep the highest recent level.
                 level = int(max(v for _, v in history)) if history else 0
-                colors = wanted_frame(level, now) if level else idle_frame(profile.get("idle", "dim"), now)
+                colors = overlay(wanted_frame(level, now), base_frame(now)) if level else base_frame(now)
             else:
-                colors = gauge_frame(value, profile.get("low", 0.25), now) if value > 0.01 else idle_frame(profile.get("idle", "dim"), now)
+                colors = overlay(gauge_frame(value, profile.get("low", 0.25), now), base_frame(now)) if value > 0.01 else base_frame(now)
 
             controller.apply_colors(colors)
             time.sleep(delay)
